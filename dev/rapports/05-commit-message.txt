@@ -1,0 +1,9 @@
+Replace the C++ matrix inversion by an eigen-decomposition (no change to results)
+
+- the update of B uses V^-1 = Q diag(d) Q', computed once per group and study:
+  (2 V^-1 + rho I)^-1 = Q diag(1 / (2 d + rho)) Q', so changing rho no longer
+  requires any matrix inversion
+- 2 V^-1 beta_hat is computed once instead of at every iteration
+- all compiled code removed (src/, Rcpp, RcppArmadillo): Rtools is no longer
+  needed to install the package
+- results of Table 6 of the paper reproduced (same genes and SNPs)

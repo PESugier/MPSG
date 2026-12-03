@@ -13,20 +13,39 @@
 
 # "Proximal" quadratic form
 #############################################
-meta_regul_solver_g <- function(b, m, x, rho=1, mrho_inv) { # applied on a group g
-  # b = beta_t
-  # m = V^-1
-  # x = z-u
-  # rho = augmented lagrangian
-  # mrho_inv = (2 V^-1 + rho I)^-1
-  K=dim(b)[2]
-  result <- matrix(nrow=dim(b)[1],ncol=K)
+# The update of B solves, for each study k,
+#   b_k = (2 V_k^-1 + rho I)^-1 (2 V_k^-1 beta_hat_k + rho x_k).
+# With the eigen-decomposition V_k^-1 = Q diag(d) Q', computed once,
+#   (2 V_k^-1 + rho I)^-1 = Q diag(1 / (2 d + rho)) Q',
+# so that no matrix has to be inverted when rho changes.
+
+# Quantities computed once per group: eigen-decomposition of each V_k^-1
+# (symmetrised) and the vectors 2 V_k^-1 beta_hat_k
+f_prep_quad_group <- function(b, m) { # b = beta_t[[g]], m = V^-1 of group g
+  K <- dim(b)[2]
+  Q <- list()
+  d <- list()
+  c2 <- matrix(nrow=dim(b)[1], ncol=K)
   for (k in 1:K){
-    #if (is.na(mrho_inv[,,k])){
-    #  result[,k] <- solve(2*m[,,k] + diag(rho, dim(m[,,k])[1])) %*% (2*m[,,k] %*% b[,k] + rho * x[,k])
-    #} else {
-    result[,k] <- mrho_inv[,,k] %*% (2*m[,,k] %*% b[,k] + rho * x[,k])
-    #}
+    mk <- matrix(m[,,k], nrow=dim(m)[1], ncol=dim(m)[2])
+    mk <- (mk + t(mk)) / 2
+    e <- eigen(mk, symmetric=TRUE)
+    Q[[k]] <- e$vectors
+    d[[k]] <- e$values
+    c2[,k] <- 2 * (mk %*% b[,k])
+  }
+  return(list(Q=Q, d=d, c2=c2))
+}
+
+meta_regul_solver_g <- function(prep, x, rho=1) { # applied on a group g
+  # prep = output of f_prep_quad_group for this group
+  # x = z-u
+  # rho = augmented lagrangian parameter
+  K <- dim(x)[2]
+  result <- matrix(nrow=dim(x)[1],ncol=K)
+  for (k in 1:K){
+    rhs <- prep$c2[,k] + rho * x[,k]
+    result[,k] <- prep$Q[[k]] %*% (crossprod(prep$Q[[k]], rhs) / (2 * prep$d[[k]] + rho))
   }
   return(result)
 }
@@ -83,34 +102,6 @@ f_cpp_inv_var <- function(covar, same_var=FALSE){
   return(result)
 }
 
-
-# Calculation of the solver Matrix : S = (2 V^-1 + rho I)^-1
-#############################################
-f_mrho_inv <- function(covar_inv, rho, same_var=FALSE){
-  K <- dim(covar_inv)[3]
-  n <- dim(covar_inv)[1]
-  result <- array(NA,dim=c(n,n,K))
-  if (same_var==TRUE){
-    tempo_val <- solve(2*covar_inv[,,1] + diag(rho,dim(covar_inv)[1]))
-    for (k in 1:K){result[,,k] <- tempo_val}
-    #result <- apply(result, MARGIN=3, function(x) x<-tempo_val, simplify=FALSE)
-  } else {
-    for (k in 1:K){result[,,k] <- solve(2*covar_inv[,,k] + diag(rho,dim(covar_inv)[1]))}
-    #result <- apply(covar_inv, MARGIN=3, function(x) x <- solve(2*x + diag(rho,dim(x)[1])), simplify=FALSE)
-  }
-  #result <- do.call(abind::abind, c(result, along = 3))
-  return(result)
-}
-
-# C++ version
-f_cpp_mrho_inv <- function(covar_inv, rho){
-  K <- dim(covar_inv)[3]
-  n <- dim(covar_inv)[1]
-  result <- array(NA,dim=c(n,n,K))
-  for (k in 1:K){result[,,k] <- arma_inv(2*covar_inv[,,k] + diag(rho,dim(covar_inv)[1]))}
-  #result <- do.call(abind::abind, c(result, along = 3))
-  return(result)
-}
 
 # Proximal operator function for L2,1 norm
 #############################################

@@ -12,6 +12,13 @@
 | 8 | 2026-11-26 | Publier un erratum du papier sur GitHub (`paper/ERRATA.md`), après relecture par les co-auteurs. Points identifiés : facteur 1/n_s manquant dans le MIC (section « Hyper-parameters tuning » et annexe A) ; λ1 et λ2 inversés dans l'algorithme 1 ; signe du terme (ρ/2)‖U‖² du lagrangien augmenté ; nombre de SNPs | Étape dédiée, contenu à valider |
 | 9 | 2026-11-26 | Étape 3 = empaquetage sans aucun changement d'algorithme. Le C++ est conservé jusqu'à l'étape d'optimisation (Rtools est présent). Dépendances inutilisées ou redondantes retirées (doSNOW, tictoc, abind, Matrix). Version de développement 1.1.9000. Seules les 3 fonctions héritées sont exportées | 3 |
 | 10 | 2026-11-27 | Étape 4 : (a) corriger les deux erreurs d'une ligne des scripts archivés de `paper/` et le signaler dans `paper/README.md` ; (b) `find_lambda_max` utilise les réglages ADMM fournis par l'utilisateur ; (c) bornes de λ infinies ignorées et nombre de divisions par 2 plafonné, avec erreur explicite. Journaux `*.log` non versionnés ; `.gitattributes` traité plus tard dans un commit séparé | 4 |
+| 11 | 2026-12-03 | Ordre des étapes : 5 = optimisation du moteur (décomposition spectrale, suppression du C++, résultats identiques) ; 6 = nouvelles options du solveur ; 7 = expériences E1 (application complète) et E2 (simulations), puis choix des valeurs par défaut de la 2.0.0 | 5 à 7 |
+| 12 | 2026-12-03 | Critère d'arrêt : options ajoutées à l'étape 6, désactivées par défaut jusqu'aux expériences : forme du seuil dual (‖U‖ comme dans le code, ou ρ‖U‖ comme Boyd et al. 2011) ; garde-fous sur ρ (pas d'ajustement quand le résidu dual vaut exactement 0, encadrement de ρ, bornes fixées après E1) | 6, valeurs par défaut en 7 |
+| 13 | 2026-12-03 | Démarrage à chaud le long de la grille de λ (comme glmnet), un chemin par α, en parallèle sur les α. Réglage `warm_start`, activé par défaut, désactivable | 6 |
+| 14 | 2026-12-03 | Procédure en deux temps (`strategy = "two_step"`, défaut) : exploration de toute la grille à tolérance relâchée, puis raffinement à tolérance stricte, en partant de la solution d'exploration, des `n_candidates` meilleurs modèles (MIC) de chaque α ; répartition dynamique des candidats sur `ncores` cœurs. `n_candidates = min(nombre de λ par α, 3)`. Garde-fou : si le meilleur modèle raffiné d'un α est le dernier de ses candidats, raffiner le suivant, et ainsi de suite. Autres stratégies : `"single"` (une passe à tolérance stricte) | 6 |
+| 15 | 2026-12-03 | Paramétrage : l'utilisateur fixe la tolérance stricte (`tol_abs`, `tol_rel`) ; tolérance d'exploration = tolérance stricte × `screen_factor`. `mpsg()` ne garde que les arguments d'analyse (données, `alpha`, `nlambda`, `weights`, `ncores`) ; les réglages de l'algorithme passent par `mpsg_control()`. Valeurs par défaut de `tol_abs`, `tol_rel`, `screen_factor` et des garde-fous fixées après E1 | 6, valeurs en 7 |
+| 16 | 2026-12-03 | Réglage `mpsg_control(preset = "paper")` : une seule passe, `warm_start = FALSE`, tolérances 1e-3 / 1e-2, critère dual d'origine, aucun garde-fou sur ρ. Doit reproduire exactement le tableau 6 (test de non-régression). À documenter dans `?mpsg_control` (section « Reproducing Sugier et al. (2025) »), la vignette (pourquoi les défauts sont plus stricts que dans le papier, chiffres de E1), le NEWS de la 2.0.0, `paper/README.md` et l'erratum. Documenter aussi `n_candidates`, le garde-fou et l'usage de `ncores` aux deux étapes | 6 et documentation |
+| 17 | 2026-12-03 | Expérience E2 : simulations du papier, 50 réplicats, IGS = 30 %, corrélation 0,25, β = 0,1, N = 2 000 et 3 000, situations ND et D ; critères MCC, TPR, TNR au niveau gène et SNP | 7 |
 
 ## D2 — Auteurs (champ `Authors@R` de `DESCRIPTION`)
 
@@ -61,6 +68,6 @@ Corrigés à l'étape 4 :
 
 ## Décisions en attente (à trancher au moment de l'étape concernée)
 - Fins de ligne : ajout d'un `.gitattributes` (commit séparé)
-- Critère d'arrêt de l'ADMM, tolérances par défaut, garde-fou sur rho
+- Valeurs par défaut des tolérances, de `screen_factor` et des bornes de ρ (après E1, décisions 12 à 15)
 - Filtre ad hoc chi2 du papier : retrouver le script utilisé avant toute implémentation
 - Grille de lambda par défaut (proposition : alpha = 0.1 à 0.9 par 0.1, eps = 1e-3, 30 valeurs)

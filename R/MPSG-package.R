@@ -4,8 +4,6 @@
 #' Biostatistics, 26(1), kxaf037, doi:10.1093/biostatistics/kxaf037.
 #'
 #' @keywords internal
-#' @useDynLib MPSG, .registration = TRUE
-#' @importFrom Rcpp sourceCpp
 #' @importFrom foreach foreach %dopar%
 #' @importFrom parallel makeCluster stopCluster
 #' @importFrom doParallel registerDoParallel

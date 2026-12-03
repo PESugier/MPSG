@@ -41,11 +41,10 @@ metapsg_gv <- function(sumstat, n_s, alpha=0.1, lambda, gwas = FALSE,
   inv_var_t <- list()
   for (g in 1:G){inv_var_t[[g]] <- sumstat[[g]]$cov_inv}
   
-  # Calculation of the solver Matrix : S = (2 V^-1 + rho I)^-1
-  mrho_inv <- list()
+  # Quantities for the update of B, computed once (see f_prep_quad_group)
+  prep <- list()
   for (g in 1:G){
-    # print(g)
-    mrho_inv[[g]] <- f_cpp_mrho_inv(covar_inv=inv_var_t[[g]], rho=rho)
+    prep[[g]] <- f_prep_quad_group(b=beta_t[[g]], m=inv_var_t[[g]])
   }
   
   # Starting values for b, z & u
@@ -67,9 +66,8 @@ metapsg_gv <- function(sumstat, n_s, alpha=0.1, lambda, gwas = FALSE,
     x <- mapply(`-`, z_old, u_old, SIMPLIFY=FALSE)
 
     # Step 1 - l2-regularized meta-analysis problem solving (update of B according to r = z_old - u_old)
-    #b <- mapply(FUN=meta_regul_solver_g, beta_t, inv_var_t, r, rho, mrho_inv, SIMPLIFY=FALSE)
     for (g in 1:G){
-      b[[g]] <- meta_regul_solver_g(b=beta_t[[g]], m=inv_var_t[[g]], x=x[[g]], rho=rho, mrho_inv=mrho_inv[[g]])
+      b[[g]] <- meta_regul_solver_g(prep=prep[[g]], x=x[[g]], rho=rho)
     }
 
     # Step 2 - Convex optimisation problem (update of Z according to t = b + u_old)
@@ -109,13 +107,9 @@ metapsg_gv <- function(sumstat, n_s, alpha=0.1, lambda, gwas = FALSE,
     if (cc_r_norm > mu * cc_s_norm) {
         rho <- rho * t_inc
         u <- mapply(FUN=function(x) x<-x/t_inc, u, SIMPLIFY=FALSE)
-        mrho_inv <- list()
-        for (g in 1:G){mrho_inv[[g]] <- f_cpp_mrho_inv(covar_inv=inv_var_t[[g]], rho=rho)}
     } else if (cc_s_norm > mu * cc_r_norm) {
         rho <- rho/t_dec
         u <- mapply(FUN=function(x) x<-x*t_dec, u, SIMPLIFY=FALSE)
-        mrho_inv <- list()
-        for (g in 1:G){mrho_inv[[g]] <- f_cpp_mrho_inv(covar_inv=inv_var_t[[g]], rho=rho)}
     }
     
   }

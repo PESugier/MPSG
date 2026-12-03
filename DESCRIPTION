@@ -26,11 +26,7 @@ Depends:
 Imports:
     doParallel,
     foreach,
-    parallel,
-    Rcpp
-LinkingTo:
-    Rcpp,
-    RcppArmadillo
+    parallel
 Suggests:
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

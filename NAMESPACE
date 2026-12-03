@@ -3,7 +3,6 @@
 export(f_cpp_inv_var)
 export(f_selec_mod_metapsg_gv)
 export(f_selec_mod_metapsg_gv_parallel)
-importFrom(Rcpp,sourceCpp)
 importFrom(doParallel,registerDoParallel)
 importFrom(foreach,
   "%dopar%",
@@ -13,4 +12,3 @@ importFrom(parallel,
   makeCluster,
   stopCluster
 )
-useDynLib(MPSG, .registration = TRUE)

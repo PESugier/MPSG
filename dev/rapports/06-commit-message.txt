@@ -1,0 +1,11 @@
+Add a computation engine with warm starts and a two-step procedure
+
+- R/engine.R (internal, not exported yet): eigen-decomposition computed once
+  per analysis, warm starts along the lambda path, two-step procedure
+  (exploration with a relaxed tolerance, refinement of the best candidates of
+  each alpha with a strict tolerance, with a safeguard), dynamic scheduling of
+  the computations on ncores, optional safeguards on rho, exact lambda_max from
+  the optimality conditions
+- mpsg_control(preset = "paper") reproduces the procedure of the paper
+  (Table 6 reproduced); default values are provisional
+- legacy functions unchanged

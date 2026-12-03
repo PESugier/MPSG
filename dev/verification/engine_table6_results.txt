@@ -1,0 +1,98 @@
+331 genes, 3707 SNPs, 15 cores
+
+== adaptive weights, settings 'paper' ==
+time (min): total 3.2 | lambda_max 0.2 | exploration 2.9 | refinement 0.0
+iterations: exploration 68436 | refinement 0 | models refined 0
+best model: alpha = 0.2, lambda = 163.15108, MIC = 7.2905048
+genes selected: 15 (Table 6: 15)
+same genes as Table 6: TRUE
+same number of selected SNPs per gene: TRUE
+max |beta - beta_Table6| over common genes: 2.14e-12
+genes (selected SNPs / Table 6):
+  NEGR1      33 /   33
+  TGFBR3     19 /   19
+  NPAS2      13 /   13
+  IL18RAP     3 /    3
+  UGT1A8      8 /    8
+  GLB1        6 /    6
+  RPA3        2 /    2
+  EGFR       28 /   28
+  EBF2       11 /   11
+  LRRN6C    101 /  101
+  RORB        5 /    5
+  BCAT1      13 /   13
+  CASC1       3 /    3
+  RORA      188 /  188
+  FTO        43 /   43
+
+
+== adaptive weights, settings 'default' ==
+time (min): total 3.7 | lambda_max 0.1 | exploration 2.4 | refinement 1.2
+iterations: exploration 47832 | refinement 26935 | models refined 27
+best model: alpha = 0.4, lambda = 114.15309, MIC = 7.4185797
+genes selected: 16 (Table 6: 15)
+same genes as Table 6: FALSE
+same number of selected SNPs per gene: FALSE
+max |beta - beta_Table6| over common genes: 0.105
+genes (selected SNPs / Table 6):
+  NEGR1      27 /   33
+  TGFBR3     13 /   19
+  NPAS2      12 /   13
+  IL18RAP     3 /    3
+  UGT1A8      5 /    8
+  GLB1        2 /    6
+  RPA3        1 /    2
+  EGFR       21 /   28
+  CUL1        3 /    -
+  EBF2       10 /   11
+  LRRN6C     95 /  101
+  RORB        3 /    5
+  BCAT1      10 /   13
+  CASC1       3 /    3
+  RORA      184 /  188
+  FTO        32 /   43
+
+
+== standard weights, settings 'paper' ==
+time (min): total 1.3 | lambda_max 0.2 | exploration 1.1 | refinement 0.0
+iterations: exploration 23935 | refinement 0 | models refined 0
+best model: alpha = 0.9, lambda = 84.810061, MIC = 7.7760855
+genes selected: 10 (Table 6: 10)
+same genes as Table 6: TRUE
+same number of selected SNPs per gene: TRUE
+max |beta - beta_Table6| over common genes: 7.99e-13
+genes (selected SNPs / Table 6):
+  NEGR1      31 /   31
+  TGFBR3     14 /   14
+  NPAS2      14 /   14
+  EGFR       36 /   36
+  EBF2       17 /   17
+  LRRN6C    120 /  120
+  BCAT1      11 /   11
+  PARP2       1 /    1
+  RORA      225 /  225
+  FTO        52 /   52
+
+
+== standard weights, settings 'default' ==
+time (min): total 2.0 | lambda_max 0.1 | exploration 1.0 | refinement 0.9
+iterations: exploration 17182 | refinement 19111 | models refined 27
+best model: alpha = 0.9, lambda = 86.808518, MIC = 7.9713541
+genes selected: 12 (Table 6: 10)
+same genes as Table 6: FALSE
+same number of selected SNPs per gene: FALSE
+max |beta - beta_Table6| over common genes: 0.024
+genes (selected SNPs / Table 6):
+  NEGR1      34 /   31
+  TGFBR3     22 /   14
+  NPAS2      16 /   14
+  GLB1        3 /    -
+  EGFR       36 /   36
+  EBF2       22 /   17
+  LRRN6C    120 /  120
+  BCAT1      14 /   11
+  PARP2       1 /    1
+  RORA      226 /  225
+  FTO        55 /   52
+  PLA2G6      1 /    -
+

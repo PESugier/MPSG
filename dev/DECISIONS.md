@@ -19,6 +19,8 @@
 | 15 | 2026-12-03 | Paramétrage : l'utilisateur fixe la tolérance stricte (`tol_abs`, `tol_rel`) ; tolérance d'exploration = tolérance stricte × `screen_factor`. `mpsg()` ne garde que les arguments d'analyse (données, `alpha`, `nlambda`, `weights`, `ncores`) ; les réglages de l'algorithme passent par `mpsg_control()`. Valeurs par défaut de `tol_abs`, `tol_rel`, `screen_factor` et des garde-fous fixées après E1 | 6, valeurs en 7 |
 | 16 | 2026-12-03 | Réglage `mpsg_control(preset = "paper")` : une seule passe, `warm_start = FALSE`, tolérances 1e-3 / 1e-2, critère dual d'origine, aucun garde-fou sur ρ. Doit reproduire exactement le tableau 6 (test de non-régression). À documenter dans `?mpsg_control` (section « Reproducing Sugier et al. (2025) »), la vignette (pourquoi les défauts sont plus stricts que dans le papier, chiffres de E1), le NEWS de la 2.0.0, `paper/README.md` et l'erratum. Documenter aussi `n_candidates`, le garde-fou et l'usage de `ncores` aux deux étapes | 6 et documentation |
 | 17 | 2026-12-03 | Expérience E2 : simulations du papier, 50 réplicats, IGS = 30 %, corrélation 0,25, β = 0,1, N = 2 000 et 3 000, situations ND et D ; critères MCC, TPR, TNR au niveau gène et SNP | 7 |
+| 18 | 2026-12-03 | Étape 6 : moteur de calcul interne (`R/engine.R`, non exporté) portant les options des décisions 12 à 16, plus la décomposition spectrale faite une fois par analyse. Réglage `preset = "paper"` testé contre la référence du code d'origine. Le code hérité (`R/metapsg_*.r`) reste inchangé | 6 |
+| 19 | 2026-12-03 | R : pas de version figée pour le package (`Depends: R (>= 4.1.0)`, justifié par `\|>` et `\(x)`) ; vérification multi-versions par GitHub Actions à l'étape intégration continue. Même version de R (4.6.2, roxygen2 8.1.1) sur les deux postes de développement | — |
 
 ## D2 — Auteurs (champ `Authors@R` de `DESCRIPTION`)
 
@@ -67,6 +69,7 @@ Corrigés à l'étape 4 :
 - `paper/application/README.md` : variable `pleio_genes` inexistante.
 
 ## Décisions en attente (à trancher au moment de l'étape concernée)
+- Calcul de λ_max : option `lambda_max = "kkt"` (valeur exacte tirée des conditions d'optimalité, indépendante des réglages de l'ADMM) proposée par défaut à l'étape 6, à valider ; `"search"` (règle du papier) dans le réglage « paper »
 - Fins de ligne : ajout d'un `.gitattributes` (commit séparé)
 - Valeurs par défaut des tolérances, de `screen_factor` et des bornes de ρ (après E1, décisions 12 à 15)
 - Filtre ad hoc chi2 du papier : retrouver le script utilisé avant toute implémentation

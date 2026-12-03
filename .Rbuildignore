@@ -3,3 +3,5 @@
 ^paper$
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^MPSG_.*\.tar\.gz$
+^MPSG\.Rcheck$

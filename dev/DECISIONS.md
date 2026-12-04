@@ -21,6 +21,11 @@
 | 17 | 2026-12-03 | Expérience E2 : simulations du papier, 50 réplicats, IGS = 30 %, corrélation 0,25, β = 0,1, N = 2 000 et 3 000, situations ND et D ; critères MCC, TPR, TNR au niveau gène et SNP | 7 |
 | 18 | 2026-12-03 | Étape 6 : moteur de calcul interne (`R/engine.R`, non exporté) portant les options des décisions 12 à 16, plus la décomposition spectrale faite une fois par analyse. Réglage `preset = "paper"` testé contre la référence du code d'origine. Le code hérité (`R/metapsg_*.r`) reste inchangé | 6 |
 | 19 | 2026-12-03 | R : pas de version figée pour le package (`Depends: R (>= 4.1.0)`, justifié par `\|>` et `\(x)`) ; vérification multi-versions par GitHub Actions à l'étape intégration continue. Même version de R (4.6.2, roxygen2 8.1.1) sur les deux postes de développement | — |
+| 20 | 2026-12-03 | λ_max : calcul exact par les conditions d'optimalité (`lambda_max = "kkt"`) par défaut ; règle du papier (`"search"`) dans le réglage « paper » | 6 (fait), défaut |
+| 21 | 2026-12-03 | Pas d'élagage des candidats (incompatible avec le parallélisme). Les candidats à raffiner sont distribués aux cœurs **du plus coûteux au moins coûteux** (coût estimé par les itérations de l'exploration) | 7 |
+| 22 | 2026-12-03 | Expérience E1 : référence à 1e-7 / 1e-6 avec démarrage à chaud, contrôlée à 1e-9 sur le modèle retenu et ses voisins ; réglages comparés sur la même grille (λ_max exact) : « paper », une passe à 1e-4 et 1e-5, deux temps à 1e-4 et 1e-5 avec `screen_factor` 10, 100, 1000 ; « paper » aussi sur sa propre grille. Critère : le réglage le plus rapide qui retrouve les gènes de la référence et des SNPs identiques ou presque ; objectif d'être plus rapide que « paper » | 7 |
+| 23 | 2026-12-03 | foreach et doParallel (licence GPL-2 seule pour doParallel) seront retirés quand les fonctions héritées seront réécrites sur le nouveau moteur (qui n'utilise que `parallel`) ; condition : le réglage « paper » doit toujours reproduire le tableau 6 | Étape de la nouvelle interface |
+| 24 | 2026-12-03 | Organisation : Claude Code fait le concret (implémentation, calculs, vérifications, investigations) ; Claude (claude.ai) explique, propose, prépare les décisions et rédige les prompts. Dépendances et méthodes empruntées : signalées et consignées dans `dev/CREDITS.md` | — |
 
 ## D2 — Auteurs (champ `Authors@R` de `DESCRIPTION`)
 
@@ -69,7 +74,6 @@ Corrigés à l'étape 4 :
 - `paper/application/README.md` : variable `pleio_genes` inexistante.
 
 ## Décisions en attente (à trancher au moment de l'étape concernée)
-- Calcul de λ_max : option `lambda_max = "kkt"` (valeur exacte tirée des conditions d'optimalité, indépendante des réglages de l'ADMM) proposée par défaut à l'étape 6, à valider ; `"search"` (règle du papier) dans le réglage « paper »
 - Fins de ligne : ajout d'un `.gitattributes` (commit séparé)
 - Valeurs par défaut des tolérances, de `screen_factor` et des bornes de ρ (après E1, décisions 12 à 15)
 - Filtre ad hoc chi2 du papier : retrouver le script utilisé avant toute implémentation

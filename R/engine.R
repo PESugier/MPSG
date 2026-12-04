@@ -336,6 +336,10 @@ mpsg_control <- function(preset = c("default", "paper"), strategy, warm_start,
     refined <- vector("list", nrow(grid))
     todo <- .initial_candidates(path, control$n_candidates)
     while (length(todo)) {
+      # most expensive candidates first (cost estimated by the number of
+      # iterations of the exploration), so that the cores finish together;
+      # the order of dispatch does not change the results
+      todo <- todo[order(path$iterations[todo], decreasing = TRUE)]
       rtasks <- lapply(todo, function(i) list(alpha = grid$alpha[i], lambda = grid$lambda[i],
                                               init = fits[[i]][c("z", "u", "rho")]))
       refined[todo] <- .par_run(rtasks, .task_refine, shared, ncores, .parallel_type)

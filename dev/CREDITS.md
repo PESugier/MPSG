@@ -1,0 +1,39 @@
+# Dependencies, borrowed methods and credits
+
+Register kept up to date at every step (see `CLAUDE.md`). It will be used to
+write the "References" sections of the documentation and of the vignette.
+
+## R packages used by MPSG
+
+| Package | Use | Field in `DESCRIPTION` | License | Notes |
+|---|---|---|---|---|
+| stats, utils, parallel | computations, parallelism of the engine | Imports | part of R (GPL-2 \| GPL-3) | no constraint |
+| foreach | parallelism of the legacy functions | Imports | Apache License 2.0 | to be removed (decision 23) |
+| doParallel | parallelism of the legacy functions | Imports | GPL-2 | to be removed (decision 23); GPL-2 only is considered incompatible with GPL-3 by the FSF |
+| testthat | tests | Suggests | MIT | no constraint |
+
+Development tools (not dependencies): roxygen2 (documentation), Rcpp and
+RcppArmadillo (only `dev/verification/make_reference_15genes.R`, which
+recompiles the code of tag `v1.1`).
+
+No code is copied from other packages.
+
+## Methods borrowed from publications (ideas, not code)
+
+| Method | Where in MPSG | Reference |
+|---|---|---|
+| ADMM, stopping criterion, residual balancing of rho | solver (`.admm`, `metapsg_gv`) | Boyd S, Parikh N, Chu E, Peleato B, Eckstein J (2011). Distributed optimization and statistical learning via the alternating direction method of multipliers. *Foundations and Trends in Machine Learning*, 3(1), 1-122. |
+| Proximal operator of the sparse group penalty (row-wise, then group-wise shrinkage) | `prox_L21`, `prox_G21` | Jenatton R, Mairal J, Obozinski G, Bach F (2011). Proximal methods for hierarchical sparse coding. *JMLR*, 12, 2297-2334. |
+| Warm starts along the lambda path; smallest lambda giving an empty model from the optimality conditions | `.mpsg_engine`, `.lambda_max_kkt` | Friedman J, Hastie T, Tibshirani R (2010). Regularization paths for generalized linear models via coordinate descent. *Journal of Statistical Software*, 33(1), 1-22. Simon N, Friedman J, Hastie T, Tibshirani R (2013). A sparse-group lasso. *Journal of Computational and Graphical Statistics*, 22(2), 231-245. |
+| Least squares approximation and information criterion | MIC | Wang H, Leng C (2007). Unified lasso estimation by least squares approximation. *JASA*, 102(479), 1039-1048. He Q, Zhang HH, Avery CL, Lin DY (2016). Sparse meta-analysis with high-dimensional data. *Biostatistics*, 17(2), 205-220. |
+| Adaptive weights | `f_weight_*_per_group` | Zou H (2006). The adaptive lasso and its oracle properties. *JASA*, 101(476), 1418-1429. |
+
+The eigen-decomposition used for the update of B is standard linear algebra
+(no citation needed).
+
+## Data
+
+Example and application data: summary statistics derived from the CECILE study
+and from the French studies of the EPITHYR consortium (CATHY, Young-thyr, E3N).
+Acknowledgments to be included in the documentation of the dataset: see
+decision 3 (`dev/DECISIONS.md`, block D3).

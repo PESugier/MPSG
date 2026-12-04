@@ -17,6 +17,20 @@ mainteneur (Pierre-Emmanuel Sugier).
   et pose-la dans le rapport.
 - En cas d'imprévu (fichier manquant, test qui échoue, comportement inattendu),
   arrête-toi et décris-le plutôt que de le contourner.
+- Quand tu poses une question au mainteneur (en cours d'étape ou dans un
+  rapport) : présente les options et leurs conséquences, **recommande l'une
+  d'elles en expliquant pourquoi**, puis attends sa réponse.
+- Deux types de travaux : les **étapes** (`dev/etapes/`), qui modifient le
+  package, et les **investigations** (`dev/investigations/<nom>/`), qui calculent
+  et rapportent sans modifier le package. Les rapports d'investigation donnent
+  les tableaux et les chiffres bruts, pas seulement des conclusions.
+
+## Dépendances, méthodes empruntées, crédits
+- Toute nouvelle dépendance (package R), tout code repris d'ailleurs et toute
+  méthode empruntée à une publication doivent être **signalés dans le rapport**,
+  avec leur licence et la référence à citer, et ajoutés à `dev/CREDITS.md`.
+- Ne jamais copier de code d'un autre package sans accord explicite du
+  mainteneur.
 
 ## Règles Git
 - Travailler sur la branche `dev`.

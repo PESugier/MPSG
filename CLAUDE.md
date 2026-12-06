@@ -9,10 +9,23 @@ Objectif du chantier : transformer ce dépôt de scripts en package R installabl
 documenté et soumissible au CRAN, par petites étapes validées une à une par le
 mainteneur (Pierre-Emmanuel Sugier).
 
+## Deux dépôts
+- Ce dépôt (`MPSG`) est **public** : il ne contient que le package, le
+  matériel du papier (`paper/`), les scripts de vérification
+  (`dev/verification/`) et le registre des crédits (`dev/CREDITS.md`).
+- Les notes de travail sont dans le dépôt **privé** `MPSG-dev`, cloné à côté de
+  celui-ci (`../MPSG-dev`) : décisions, instructions d'étapes, rapports,
+  investigations. Claude Code est lancé dans `MPSG` avec
+  `claude --add-dir ..\MPSG-dev`.
+- **Ne jamais écrire dans ce dépôt public** de rapport, d'instruction d'étape,
+  de résultat d'investigation, ni aucune idée d'extension de la méthode : tout
+  cela va dans `../MPSG-dev`. Les commentaires du code et les messages de
+  commit ne doivent pas y faire référence.
+
 ## Organisation du travail
-- Chaque étape est décrite dans `dev/etapes/NN-nom.md`. N'exécute que l'étape
-  demandée, rien au-delà.
-- Les décisions déjà prises sont dans `dev/DECISIONS.md`. Ne prends aucune
+- Chaque étape est décrite dans `../MPSG-dev/etapes/NN-nom.md`. N'exécute que
+  l'étape demandée, rien au-delà.
+- Les décisions déjà prises sont dans `../MPSG-dev/DECISIONS.md`. Ne prends aucune
   décision de conception qui n'y figure pas : si une question se pose, arrête-toi
   et pose-la dans le rapport.
 - En cas d'imprévu (fichier manquant, test qui échoue, comportement inattendu),
@@ -20,8 +33,8 @@ mainteneur (Pierre-Emmanuel Sugier).
 - Quand tu poses une question au mainteneur (en cours d'étape ou dans un
   rapport) : présente les options et leurs conséquences, **recommande l'une
   d'elles en expliquant pourquoi**, puis attends sa réponse.
-- Deux types de travaux : les **étapes** (`dev/etapes/`), qui modifient le
-  package, et les **investigations** (`dev/investigations/<nom>/`), qui calculent
+- Deux types de travaux : les **étapes** (`../MPSG-dev/etapes/`), qui modifient
+  le package, et les **investigations** (`../MPSG-dev/investigations/<nom>/`), qui calculent
   et rapportent sans modifier le package. Les rapports d'investigation donnent
   les tableaux et les chiffres bruts, pas seulement des conclusions.
 
@@ -33,7 +46,8 @@ mainteneur (Pierre-Emmanuel Sugier).
   mainteneur.
 
 ## Règles Git
-- Travailler sur la branche `dev`.
+- Dépôt public `MPSG` : travailler sur la branche `dev`. Dépôt privé
+  `MPSG-dev` : branche `main`. Les règles ci-dessous valent pour les deux.
 - Autorisé : `git status`, `git diff`, `git log`, `git mv`, `git add`, `git switch`.
 - Interdit : `git commit`, `git push`, `git tag`, `git reset --hard`, `git rebase`,
   suppression de branche ou de tag. Le mainteneur commite lui-même après relecture.
@@ -67,13 +81,15 @@ mainteneur (Pierre-Emmanuel Sugier).
 
 ## Langues
 - Code, documentation du package, README, messages de commit : anglais.
-- Rapports dans `dev/rapports/` : français.
+- Rapports et notes dans `../MPSG-dev` : français.
 
 ## Rapport de fin d'étape
-À écrire dans `dev/rapports/NN-nom.md` et à afficher à l'écran :
+À écrire dans `../MPSG-dev/rapports/NN-nom.md` et à afficher à l'écran :
 1. Résumé (3 à 5 lignes).
 2. Fichiers créés, modifiés ou déplacés (sorties de `git status` et de
    `git diff --cached --stat -M`).
 3. Vérifications effectuées et leur résultat.
 4. Écarts par rapport aux instructions, anomalies, questions ouvertes.
-5. Message de commit proposé.
+5. Message(s) de commit proposé(s), pour chaque dépôt concerné, dans
+   `../MPSG-dev/rapports/NN-commit-message-public.txt` et
+   `../MPSG-dev/rapports/NN-commit-message-prive.txt`.

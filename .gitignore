@@ -8,5 +8,3 @@ src/*.dll
 *.tar.gz
 *.Rcheck/
 dev/verification/*.log
-dev/investigations/*/*.rds
-dev/investigations/*/*.log

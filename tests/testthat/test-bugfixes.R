@@ -1,4 +1,4 @@
-# Tests of the bug fixes of step 4 (see dev/DECISIONS.md, "Bugs connus").
+# Tests of the bug fixes of version 1.1.9000.
 
 ref <- readRDS(test_path("fixtures", "ref_15genes.rds"))
 small <- ref$sumstat[1:5]

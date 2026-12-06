@@ -1,4 +1,4 @@
-# Tests of the computation engine (step 6). See dev/DECISIONS.md, decisions 12 to 16.
+# Tests of the computation engine.
 
 E <- asNamespace("MPSG")
 ref <- readRDS(test_path("fixtures", "ref_15genes.rds"))

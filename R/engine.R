@@ -1,8 +1,7 @@
 # MPSG computation engine (internal, step 6)
 #
 # This engine fits the same model as the legacy functions
-# (f_selec_mod_metapsg_gv*), with options decided in dev/DECISIONS.md
-# (decisions 12 to 16):
+# (f_selec_mod_metapsg_gv*), with the following options:
 #   - eigen-decomposition of V^-1 computed once for the whole analysis;
 #   - warm starts along the lambda path (one path per alpha, decreasing lambda);
 #   - two-step procedure: exploration of the whole grid with a relaxed

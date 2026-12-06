@@ -1,7 +1,0 @@
-Dispatch the most expensive candidates first; register of credits
-
-- refinement: candidates are sent to the cores from the most to the least
-  expensive (iterations of the exploration), so that the cores finish
-  together; results unchanged
-- dev/CREDITS.md: register of dependencies, licenses and borrowed methods
-- CLAUDE.md: questions come with a recommendation; investigations; credits

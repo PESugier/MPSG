@@ -343,3 +343,37 @@ names(which(pleio_genes_res[[1]][,1]!=0))
 #> [11] "rs17091734" "rs12031844" "rs12144209" "rs1318907"  "rs12133119" "rs6696193"  "rs1954600"  "rs11806908" "rs1486105"  "rs17588812"
 #> [21] "rs11587434" "rs1342862"  "rs2821285"  "rs9326098"
 ```
+
+## Ad hoc post-selection filter
+
+In the paper, the genes retained by MPSG are filtered a posteriori. For a
+gene g with m_g SNPs and each study s, the statistic
+
+Q_s(g) = beta_s' V_s^-1 beta_s
+
+is computed on all the SNPs of the gene, where beta_s is the vector of the
+estimated effects of the SNPs of the gene in study s and V_s their covariance
+matrix. Under the null hypothesis of no association of the gene with the
+phenotype of study s, Q_s(g) follows a chi-squared distribution with m_g degrees
+of freedom. A gene retained by MPSG is discarded if Q_s(g) is below the 95 %
+quantile of this distribution, `qchisq(0.95, df = m_g)`, for at least one study
+(study 1 = breast cancer, study 2 = thyroid cancer).
+
+The filter is applied downstream, to the genes retained by MPSG: the statistic
+depends only on the summary statistics of the gene, not on the model retained by
+MPSG.
+
+- [`adhoc_filter.R`](adhoc_filter.R) defines the function
+  `adhoc_filter(sumstat, genes, level = 0.95)` (base R only). It returns one row
+  per gene and study (`gene`, `m_g`, `study`, `Q`, `threshold`, `p_value`,
+  `pass`) and the verdict per gene in the attribute `"verdict"`.
+- [`script_adhoc_BC_TC.R`](script_adhoc_BC_TC.R) applies it to the genes
+  retained by MPSG with adaptive weights
+  (`results_mpsg/RESULTS_MetaPSG_Best_Model_adaptive_weights.RData`), using the
+  summary statistics of this folder. As in `script_metapsg_BC_TC.r`, a small
+  diagonal term (1 % of the diagonal) is added to the covariance matrices of a
+  gene when they cannot be inverted. Run it from the root of the repository:
+
+``` sh
+Rscript paper/application/script_adhoc_BC_TC.R
+```

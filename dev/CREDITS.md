@@ -35,5 +35,6 @@ The eigen-decomposition used for the update of B is standard linear algebra
 
 Example and application data: summary statistics derived from the CECILE study
 and from the French studies of the EPITHYR consortium (CATHY, Young-thyr, E3N).
-Acknowledgments to be included in the documentation of the dataset: see
-decision 3 (`dev/DECISIONS.md`, block D3).
+Acknowledgments to be included in the documentation of the dataset: we thank
+Pascal Guénel, principal investigator of the CECILE and CATHY studies, and
+Florent de Vathaire, principal investigator of the Young-thyr study.

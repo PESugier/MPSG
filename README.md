@@ -52,6 +52,6 @@ The performance of the novel approach is compared to benchmark gene-level and SN
 A pipeline for ease of use of the MPSG approach for pleiotropy analysis has been developed and will be made available soon (adapted from the pipeline of our previous method called GCPBayes)
 
 ## How to Cite
-Sugier PE, Asgari Y, Sedki M, Truong T, Liquet B. "Meta-Analysis models with group structure for pleiotropy detection at gene and variant level by using summary statistics from multiple datasets"
-<br>
-<br>
+Sugier P-E, Asgari Y, Sedki M, Truong T, Liquet B (2025). Meta-Analysis models with group structure for pleiotropy detection at gene and variant level using summary statistics from multiple datasets. *Biostatistics*, 26(1), kxaf037. <https://doi.org/10.1093/biostatistics/kxaf037>
+
+Open-access version: HAL, <https://hal.science/hal-04947028>

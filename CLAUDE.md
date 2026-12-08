@@ -38,6 +38,13 @@ mainteneur (Pierre-Emmanuel Sugier).
   et rapportent sans modifier le package. Les rapports d'investigation donnent
   les tableaux et les chiffres bruts, pas seulement des conclusions.
 
+## Autonomie
+Une étape = un lancement jusqu'au bout. Ne s'arrêter que si une
+pré-vérification échoue, en cas de problème d'intégrité scientifique, ou si une
+action irréversible ou hors des deux dépôts, non prévue, est nécessaire. Sinon
+appliquer l'option recommandée, la noter dans le rapport (« Choix faits sans
+attendre ») et continuer.
+
 ## Dépendances, méthodes empruntées, crédits
 - Toute nouvelle dépendance (package R), tout code repris d'ailleurs et toute
   méthode empruntée à une publication doivent être **signalés dans le rapport**,
@@ -82,6 +89,12 @@ mainteneur (Pierre-Emmanuel Sugier).
 ## Langues
 - Code, documentation du package, README, messages de commit : anglais.
 - Rapports et notes dans `../MPSG-dev` : français.
+
+## Rapports
+Pour une investigation, les résultats ne figurent que dans le rapport
+d'investigation (`investigations/…/rapport-*.md`) ; le rapport d'étape
+(`rapports/NN-*.md`) se limite au déroulement, une page au plus, avec un
+résumé des résultats en 3 lignes et un renvoi.
 
 ## Rapport de fin d'étape
 À écrire dans `../MPSG-dev/rapports/NN-nom.md` et à afficher à l'écran :

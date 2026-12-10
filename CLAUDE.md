@@ -86,15 +86,38 @@ attendre ») et continuer.
 - Supprimer `MPSG_*.tar.gz` et `MPSG.Rcheck/` avant chaque `Rcmd build`.
 - Préserver les fins de ligne existantes (CRLF/LF) des fichiers modifiés.
 
-## Langues
-- Code, documentation du package, README, messages de commit : anglais.
-- Rapports et notes dans `../MPSG-dev` : français.
+## Langue
+- Toute documentation publique est en anglais : README, vignettes, aide
+  roxygen, NEWS, commentaires du code, messages d'erreur et d'avertissement,
+  messages de commit.
+- Rapports et documents destinés au mainteneur (`../MPSG-dev`) : français.
+
+## Vocabulaire de l'interface
+L'interface et la documentation publique parlent de groupes (`groups`), de
+variables (`variables`) et d'études (`studies`), pas de gènes ni de SNPs.
+Les exemples tirés de l'application peuvent dire gènes et SNPs.
+
+## Documents de conception
+Pour les étapes d'intégration, les documents de référence sont dans
+`../MPSG-dev/conception/` (privé). En cas de contradiction avec un prompt
+d'étape, le prompt prime et l'écart est signalé dans le rapport.
+
+## Exécution des calculs
+- Ne jamais modifier un script en cours d'exécution : lancer une copie.
+- Pas de boucle de surveillance qui charge des données en mémoire.
+- Attention à la mémoire : ne pas copier toutes les données dans chaque
+  processus.
 
 ## Rapports
 Pour une investigation, les résultats ne figurent que dans le rapport
 d'investigation (`investigations/…/rapport-*.md`) ; le rapport d'étape
 (`rapports/NN-*.md`) se limite au déroulement, une page au plus, avec un
 résumé des résultats en 3 lignes et un renvoi.
+
+## Rapports : performances
+Toute performance est donnée au niveau des groupes et au niveau des
+variables (si l'un manque, le dire brièvement), en précisant avant / après
+filtre ad hoc. Priorité aux groupes.
 
 ## Rapport de fin d'étape
 À écrire dans `../MPSG-dev/rapports/NN-nom.md` et à afficher à l'écran :

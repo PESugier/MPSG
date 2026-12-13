@@ -1,0 +1,749 @@
+# Preparation of the data: mpsg_data(), set_blocks()
+#
+# The object of class "mpsg_data" keeps the small information only: names,
+# sizes, estimates and standard errors, mode of every (group, study) pair,
+# blocks, statistics of the ad hoc filter. The correlation (or covariance)
+# matrices are not copied: for every (group, study) pair in mode ND, the object
+# keeps a reference to the matrix given by the user (in memory) or the path of
+# its file, with the positions of the variables of the group in this matrix
+# and the transformations to apply (correlations to covariances, regularization).
+# The matrix is read again, by the process that needs it, when it is needed
+# (see .lazy_cov).
+
+#' Prepare the data for MPSG
+#'
+#' Checks, aligns and prepares the summary statistics of several studies for
+#' [mpsg_fit()]: estimated effects (`beta`) and their standard errors (`se`)
+#' for variables grouped in groups, and, optionally, the correlations between
+#' the estimates of the variables of each group in each study. No computation
+#' of the method is done here.
+#'
+#' @section Input formats:
+#' `sumstats` is either
+#' * a data frame in **long format**, one row per variable and study, with
+#'   the columns `variable`, `group`, `study`, `beta`, `se` and, optionally,
+#'   `position` (order of the variables within a group); or
+#' * a list in **wide format** with the elements `beta` and `se` (numeric
+#'   matrices, one row per variable and one column per study, the columns
+#'   named by the studies and the rows by the variables), `group` (vector
+#'   giving the group of each row) and, optionally, `position`.
+#'
+#' The format is recognised automatically. A variable is identified by its
+#' group and its name. The variables of a group are ordered by `position` if
+#' it is given, otherwise in the order in which they first appear.
+#'
+#' @section Correlations between the estimates:
+#' The estimates are assumed to be **joint** estimates: all the variables of a
+#' group are in the same regression model, and their estimates are
+#' correlated. These correlations are given, for every study and every group,
+#' either as covariances (`cov`) or as correlations (`cor`), not both. With
+#' `cor`, the covariance of the estimates of variables `i` and `j` is
+#' `se_i * se_j * cor(i, j)`. `cor` holds the correlations between the
+#' estimates themselves, not a reference panel of correlations between the
+#' variables.
+#'
+#' `cov` (or `cor`) is a list with one element per study, named by the
+#' studies; each element is a list with one element per group, named by the
+#' groups, giving either a matrix or the path of an `.rds` file containing the
+#' matrix. Each matrix must have its rows and columns named by the variables;
+#' it may contain other variables, which are ignored. Files are read when
+#' needed, one at a time: the object keeps their paths, not the matrices.
+#'
+#' @section Mode of each group in each study:
+#' * **ND** (non-diagonal): the matrix of the group is given and complete.
+#' * **D** (diagonal): no matrix is given for the group in this study, or the
+#'   matrix is incomplete (variables or values missing; a warning is given),
+#'   or `mode = "diag"`. The estimates are then treated as uncorrelated, with
+#'   variances `se^2`.
+#'
+#' The mode is chosen for every study separately: a group can be in mode ND in
+#' one study and in mode D in another one.
+#'
+#' @section Checks:
+#' * Variables must be present in all the studies; the other ones are removed,
+#'   with a warning listing them (see `removed` in the object).
+#' * When covariances are given, `se^2` is compared with their diagonal; a
+#'   warning is given if the relative difference exceeds `1e-3` (the
+#'   covariances are used).
+#' * When a covariance matrix cannot be inverted, 1% of its diagonal is added
+#'   to its diagonal, with a warning.
+#'
+#' @section Exact blocks:
+#' If, in a study, the variables of a group split into sets with exactly zero
+#' correlations between them, the covariance matrix is block-diagonal. These
+#' blocks (connected components of the non-zero correlations) are always
+#' detected, study by study, and the computation is done block by block: the
+#' result is the same as with the whole matrix, with less computation and
+#' memory. Only exact zeros count; no correlation is set to zero unless
+#' requested with [set_blocks()]. Exact blocks need not be contiguous and may
+#' differ between studies.
+#'
+#' @section Ad hoc filter:
+#' The statistics of the ad hoc post-selection filter of Sugier et al. (2025)
+#' are computed here, on the data as given, before any change of the
+#' correlations (for instance by [set_blocks()]). For each group `g` with
+#' `m_g` variables and each study `s`, `Q_s(g) = beta_s' V_s^-1 beta_s`, where
+#' `V_s` is the covariance of the estimates (diagonal in mode D, regularized
+#' if it had to be). Under the null hypothesis of no association of the group
+#' with the study, `Q_s(g)` follows a chi-squared distribution with `m_g`
+#' degrees of freedom; the threshold is its quantile 0.95. [mpsg_fit()]
+#' applies the filter to the groups selected by MPSG.
+#'
+#' @param sumstats Summary statistics, in long or wide format (see the section
+#'   *Input formats*).
+#' @param n Numeric vector: number of individuals of each study, named by the
+#'   studies or in the order of the studies.
+#' @param cov,cor Covariances or correlations between the estimates of the
+#'   variables of each group, in each study (see the section *Correlations
+#'   between the estimates*). Give at most one of them. If both are `NULL`,
+#'   all groups are in mode D.
+#' @param mode `"auto"` (default): mode chosen for each group and study;
+#'   `"diag"`: mode D everywhere (the correlations are ignored).
+#' @param estimates `"joint"` (default) or `"marginal"`. The method is designed
+#'   for joint estimates; with marginal estimates (each variable in its own
+#'   model), a warning is given, as the method then estimates another target.
+#' @param ld Optional correlations between the variables from a reference
+#'   panel. Accepted and stored, but not used in this version (a warning is
+#'   given).
+#'
+#' @return An object of class `"mpsg_data"`. Use `print()`, `summary()`,
+#'   [study_info()] and [group_info()] to inspect it, [set_blocks()] to set
+#'   blocks of a group yourself, and [mpsg_fit()] to fit the model.
+#'
+#' @references Sugier, P.-E., Asgari, Y., Sedki, M., Truong, T. and Liquet, B.
+#'   (2025). Biostatistics, 26(1), kxaf037. \doi{10.1093/biostatistics/kxaf037}
+#'
+#' @seealso [mpsg_fit()], [set_blocks()], [study_info()], [group_info()].
+#'
+#' @examples
+#' # Two studies, two groups of three variables, long format
+#' set.seed(1)
+#' sumstats <- data.frame(
+#'   variable = rep(paste0("v", 1:6), 2),
+#'   group = rep(rep(c("A", "B"), each = 3), 2),
+#'   study = rep(c("S1", "S2"), each = 6),
+#'   beta = c(0.30, 0.25, 0.01, 0.02, -0.01, 0.00, 0.28, 0.22, -0.02, 0.01, 0.03, -0.01),
+#'   se = 0.05
+#' )
+#' # correlations between the estimates of group A in study S1
+#' R <- matrix(0.3, 3, 3, dimnames = list(paste0("v", 1:3), paste0("v", 1:3)))
+#' diag(R) <- 1
+#' dat <- mpsg_data(sumstats, n = c(S1 = 1000, S2 = 1200), cor = list(S1 = list(A = R)))
+#' dat
+#' summary(dat)
+#' group_info(dat, "A")
+#' @export
+mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "diag"),
+                      estimates = c("joint", "marginal"), ld = NULL) {
+  mode <- match.arg(mode)
+  estimates <- match.arg(estimates)
+  if (!is.null(cov) && !is.null(cor)) {
+    stop("Give either 'cov' (covariances) or 'cor' (correlations) between the estimates, not both.", call. = FALSE)
+  }
+  w <- .warn_log()
+  if (estimates == "marginal") {
+    w$add(NA, NA, "estimates", paste(
+      "The estimates are declared marginal. This version of MPSG is designed for joint estimates",
+      "(all the variables of a group in the same model); with marginal estimates, the method estimates",
+      "another target and its results must be interpreted with caution."))
+  }
+  if (!is.null(ld)) {
+    w$add(NA, NA, "ld", "'ld' is stored but not used in this version.")
+  }
+
+  # 1. summary statistics in long format, aligned
+  long <- .as_long(sumstats)
+  studies <- unique(long$study)
+  S <- length(studies)
+  n <- .check_n(n, studies)
+  al <- .align(long, studies)
+  if (nrow(al$removed)) {
+    shown <- utils::head(paste0(al$removed$variable, " (", al$removed$group, ")"), 10)
+    w$add(al$removed$group, NA, "removed", paste0(
+      nrow(al$removed), " variable(s) not present in all the studies removed: ", paste(shown, collapse = ", "),
+      if (nrow(al$removed) > 10) ", ..." else "", " (see the element 'removed' of the object)."), aggregate = FALSE)
+  }
+  groups <- names(al$variables)
+  G <- length(groups)
+
+  # 2. correlations
+  type <- if (!is.null(cov)) "cov" else if (!is.null(cor)) "cor" else "none"
+  mats <- if (type == "cov") cov else cor
+  if (mode == "diag") mats <- NULL
+  src <- .match_matrices(mats, type, studies, groups, w)
+
+  # 3. mode, checks, exact blocks and statistics of the ad hoc filter, pair by pair
+  pairs <- vector("list", G)
+  names(pairs) <- groups
+  adhoc <- vector("list", G)
+  for (g in seq_len(G)) {
+    vars <- al$variables[[g]]
+    m <- length(vars)
+    pg <- vector("list", S)
+    names(pg) <- studies
+    q <- numeric(S)
+    basis <- character(S)
+    for (s in seq_len(S)) {
+      b <- al$beta[[g]][, s]
+      se <- al$se[[g]][, s]
+      x <- src[[s]][[groups[g]]]
+      rec <- if (is.null(x)) NULL else .prepare_pair(x, type, vars, se, b, groups[g], studies[s], w)
+      if (is.null(rec)) {
+        pg[[s]] <- list(mode = "D")
+        q[s] <- sum(b^2 / se^2)
+        basis[s] <- "diagonal"
+      } else {
+        pg[[s]] <- rec$pair
+        q[s] <- rec$Q
+        basis[s] <- if (rec$pair$lazy$ridge) "regularized" else "full"
+      }
+    }
+    pairs[[g]] <- pg
+    adhoc[[g]] <- data.frame(group = groups[g], study = studies, m = m, Q = q,
+                             threshold = stats::qchisq(0.95, df = m),
+                             p_value = stats::pchisq(q, df = m, lower.tail = FALSE),
+                             pass = q >= stats::qchisq(0.95, df = m), basis = basis,
+                             stringsAsFactors = FALSE)
+  }
+  adhoc <- do.call(rbind, adhoc)
+  rownames(adhoc) <- NULL
+  dat <- structure(list(
+    studies = studies, n = n, groups = groups, variables = al$variables, m = lengths(al$variables),
+    beta = al$beta, se = al$se, pairs = pairs, user_blocks = stats::setNames(vector("list", G), groups),
+    adhoc = adhoc, removed = al$removed, correlations = type,
+    storage = .storage_of(src), mode = mode, estimates = estimates, ld = ld,
+    warnings = w$table(), n_warnings = w$count()), class = "mpsg_data")
+  w$emit()
+  dat
+}
+
+
+# Input formats ---------------------------------------------------------------------
+
+# Long format with columns variable, group, study, beta, se, position (NA if absent)
+.as_long <- function(x) {
+  if (is.data.frame(x)) {
+    need <- c("variable", "group", "study", "beta", "se")
+    miss <- setdiff(need, names(x))
+    if (length(miss)) {
+      stop("'sumstats' (long format) must have the columns ", paste(need, collapse = ", "),
+           "; missing: ", paste(miss, collapse = ", "), ".", call. = FALSE)
+    }
+    out <- data.frame(variable = as.character(x$variable), group = as.character(x$group),
+                      study = as.character(x$study), beta = as.numeric(x$beta), se = as.numeric(x$se),
+                      position = if (!is.null(x$position)) as.numeric(x$position) else NA_real_,
+                      stringsAsFactors = FALSE)
+  } else if (is.list(x) && !is.null(x$beta) && !is.null(x$se)) {
+    beta <- as.matrix(x$beta)
+    se <- as.matrix(x$se)
+    if (!identical(dim(beta), dim(se))) stop("'beta' and 'se' must have the same dimensions.", call. = FALSE)
+    P <- nrow(beta)
+    if (is.null(x$group) || length(x$group) != P) {
+      stop("'group' must give the group of each row of 'beta' (", P, " values).", call. = FALSE)
+    }
+    st <- colnames(beta)
+    if (is.null(st)) st <- paste0("study", seq_len(ncol(beta)))
+    if (!is.null(colnames(se)) && !identical(colnames(se), st)) {
+      stop("The columns of 'beta' and 'se' must be the same studies, in the same order.", call. = FALSE)
+    }
+    v <- rownames(beta)
+    if (is.null(v)) v <- paste0("variable", seq_len(P))
+    if (!is.null(x$position) && length(x$position) != P) {
+      stop("'position' must have one value per row of 'beta'.", call. = FALSE)
+    }
+    S <- ncol(beta)
+    out <- data.frame(variable = rep(v, S), group = rep(as.character(x$group), S), study = rep(st, each = P),
+                      beta = as.numeric(beta), se = as.numeric(se),
+                      position = if (!is.null(x$position)) rep(as.numeric(x$position), S) else NA_real_,
+                      stringsAsFactors = FALSE)
+  } else {
+    stop("'sumstats' must be a data frame (long format) or a list with 'beta', 'se' and 'group' (wide format).",
+         call. = FALSE)
+  }
+  if (!nrow(out)) stop("'sumstats' is empty.", call. = FALSE)
+  if (anyNA(out$variable) || anyNA(out$group) || anyNA(out$study)) {
+    stop("'variable', 'group' and 'study' must not contain missing values.", call. = FALSE)
+  }
+  bad <- which(is.finite(out$se) & out$se <= 0)
+  if (length(bad)) stop("Standard errors must be positive (", length(bad), " value(s) are not).", call. = FALSE)
+  key <- paste(out$group, out$variable, out$study, sep = "\r")
+  if (anyDuplicated(key)) {
+    d <- out[duplicated(key), ][1, ]
+    stop("Duplicated row for variable ", d$variable, ", group ", d$group, ", study ", d$study, ".", call. = FALSE)
+  }
+  out
+}
+
+.check_n <- function(n, studies) {
+  if (!is.numeric(n) || length(n) != length(studies) || anyNA(n) || any(n <= 0)) {
+    stop("'n' must give the (positive) number of individuals of each of the ", length(studies), " studies (",
+         paste(studies, collapse = ", "), ").", call. = FALSE)
+  }
+  if (!is.null(names(n))) {
+    if (!setequal(names(n), studies)) {
+      stop("The names of 'n' must be the studies: ", paste(studies, collapse = ", "), ".", call. = FALSE)
+    }
+    n <- n[studies]
+  } else {
+    names(n) <- studies
+  }
+  as.numeric(n) |> stats::setNames(studies)
+}
+
+# Variables present (with finite beta and se) in all the studies, ordered within
+# each group by position, then by order of first appearance
+.align <- function(long, studies) {
+  S <- length(studies)
+  ok <- is.finite(long$beta) & is.finite(long$se)
+  key <- paste(long$group, long$variable, sep = "\r")
+  ukey <- unique(key)
+  first <- match(ukey, key)
+  cnt <- tabulate(match(key[ok], ukey), nbins = length(ukey))
+  keep <- cnt == S
+  removed <- data.frame(group = long$group[first[!keep]], variable = long$variable[first[!keep]],
+                        n_studies = cnt[!keep], stringsAsFactors = FALSE)
+  if (!any(keep)) stop("No variable is present in all the studies.", call. = FALSE)
+  kk <- ukey[keep]
+  fk <- first[keep]
+  pos <- vapply(split(long$position, factor(key, levels = ukey)), function(p) {
+    p <- p[!is.na(p)]
+    if (length(p)) p[1] else NA_real_
+  }, numeric(1))[keep]
+  grp <- long$group[fk]
+  groups <- unique(grp)
+  rows <- split(seq_along(kk), factor(grp, levels = groups))
+  st_idx <- match(long$study, studies)
+  kidx <- match(key, kk)
+  sel <- ok & !is.na(kidx)
+  bm <- matrix(NA_real_, length(kk), S)
+  sm <- matrix(NA_real_, length(kk), S)
+  bm[cbind(kidx[sel], st_idx[sel])] <- long$beta[sel]
+  sm[cbind(kidx[sel], st_idx[sel])] <- long$se[sel]
+  variables <- beta <- se <- vector("list", length(groups))
+  for (g in seq_along(groups)) {
+    r <- rows[[g]]
+    r <- r[order(pos[r], fk[r], na.last = TRUE)]
+    v <- long$variable[fk[r]]
+    variables[[g]] <- v
+    beta[[g]] <- matrix(bm[r, ], length(r), S, dimnames = list(v, studies))
+    se[[g]] <- matrix(sm[r, ], length(r), S, dimnames = list(v, studies))
+  }
+  names(variables) <- names(beta) <- names(se) <- groups
+  list(variables = variables, beta = beta, se = se, removed = removed)
+}
+
+# Matrices (or paths) of every study and group: list over studies of named lists
+.match_matrices <- function(mats, type, studies, groups, w) {
+  out <- stats::setNames(rep(list(list()), length(studies)), studies)
+  if (is.null(mats)) return(out)
+  arg <- if (type == "cov") "'cov'" else "'cor'"
+  if (!is.list(mats) || is.null(names(mats))) {
+    stop(arg, " must be a list named by the studies, each element a list named by the groups.", call. = FALSE)
+  }
+  unk <- setdiff(names(mats), studies)
+  if (length(unk)) w$add(NA, unk, "ignored", paste0(arg, ": unknown studies ignored: ", paste(unk, collapse = ", "), "."),
+                         aggregate = FALSE)
+  for (s in intersect(names(mats), studies)) {
+    x <- mats[[s]]
+    if (is.null(x)) next
+    if (is.character(x)) x <- as.list(x)
+    if (!is.list(x) || is.null(names(x))) {
+      stop(arg, ": the element of study ", s, " must be a list named by the groups.", call. = FALSE)
+    }
+    unk <- setdiff(names(x), groups)
+    if (length(unk)) {
+      w$add(NA, s, "ignored", paste0(arg, ", study ", s, ": ", length(unk), " unknown group(s) ignored: ",
+                                     paste(utils::head(unk, 10), collapse = ", "), if (length(unk) > 10) ", ...", "."),
+            aggregate = FALSE)
+    }
+    x <- x[intersect(names(x), groups)]
+    for (g in names(x)) {
+      e <- x[[g]]
+      if (is.null(e)) next
+      if (is.character(e)) {
+        if (length(e) != 1 || !file.exists(e)) stop(arg, ", study ", s, ", group ", g, ": file not found: ", e[1], call. = FALSE)
+        x[[g]] <- normalizePath(e, winslash = "/")
+      } else if (!is.matrix(e) || !is.numeric(e)) {
+        stop(arg, ", study ", s, ", group ", g, ": a numeric matrix or the path of an .rds file is expected.", call. = FALSE)
+      }
+    }
+    out[[s]] <- x
+  }
+  out
+}
+
+.storage_of <- function(src) {
+  el <- unlist(lapply(src, function(x) vapply(x, is.character, logical(1))))
+  if (!length(el)) "none" else if (all(el)) "files" else if (!any(el)) "memory" else "memory and files"
+}
+
+
+# One (group, study) pair ---------------------------------------------------------------
+
+# Returns NULL (mode D) or list(pair, Q). x: matrix or path.
+.prepare_pair <- function(x, type, vars, se, b, group, study, w) {
+  M <- if (is.character(x)) .read_rds_matrix(x) else x
+  where <- paste0("group ", group, ", study ", study)
+  rn <- rownames(M)
+  if (is.null(rn)) rn <- colnames(M)
+  if (is.null(rn) || nrow(M) != ncol(M)) {
+    stop("The ", if (type == "cov") "covariance" else "correlation", " matrix of ", where,
+         " must be square, with its rows and columns named by the variables.", call. = FALSE)
+  }
+  if (!is.null(colnames(M)) && !is.null(rownames(M)) && !identical(colnames(M), rownames(M))) {
+    stop("The matrix of ", where, " must have the same variables, in the same order, in its rows and columns.",
+         call. = FALSE)
+  }
+  idx <- match(vars, rn)
+  if (anyNA(idx)) {
+    w$add(group, study, "incomplete", paste0(
+      "Correlations missing for some variables: the pairs (group, study) concerned are in mode D (diagonal)."))
+    return(NULL)
+  }
+  sub <- M[idx, idx, drop = FALSE]
+  if (any(!is.finite(sub))) {
+    w$add(group, study, "incomplete", paste0(
+      "Correlations missing for some variables: the pairs (group, study) concerned are in mode D (diagonal)."))
+    return(NULL)
+  }
+  V <- if (type == "cor") sub * outer(se, se) else sub
+  dimnames(V) <- NULL
+  d <- diag(V)
+  if (any(d <= 0)) {
+    stop("The covariance matrix of ", where, " has non-positive variances.", call. = FALSE)
+  }
+  if (!isSymmetric(V)) {
+    w$add(group, study, "asymmetric", "Matrices not symmetric (they are used as given; their inverses are symmetrized).")
+  }
+  if (max(abs(se^2 - d) / d) > 1e-3) {
+    w$add(group, study, "se_cov", paste(
+      "se^2 and the diagonal of the covariance matrix differ by more than 1e-3 (relative difference);",
+      "the covariance matrix is used."))
+  }
+  ridge <- FALSE
+  Q <- tryCatch(sum(b * solve(V, b)), error = function(e) NULL)
+  if (is.null(Q)) {
+    ridge <- TRUE
+    V <- .ridge(V)
+    Q <- tryCatch(sum(b * solve(V, b)), error = function(e) NULL)
+    if (is.null(Q)) {
+      w$add(group, study, "singular", paste(
+        "Covariance matrices not invertible, even after adding 1% of their diagonal:",
+        "the pairs (group, study) concerned are in mode D (diagonal)."))
+      return(NULL)
+    }
+    w$add(group, study, "regularized", paste(
+      "Covariance matrices not invertible: 1% of their diagonal added to their diagonal",
+      "(the statistics of the ad hoc filter use the regularized matrices)."))
+  }
+  blocks <- .components(V)
+  lazy <- .lazy_cov(x, idx, vars, if (type == "cor") se else NULL, ridge)
+  list(pair = list(mode = "ND", lazy = lazy, exact_blocks = blocks, blocks = blocks), Q = Q)
+}
+
+.read_rds_matrix <- function(path) {
+  M <- readRDS(path)
+  if (!is.matrix(M) || !is.numeric(M)) stop("The file ", path, " must contain a numeric matrix.", call. = FALSE)
+  M
+}
+
+# 1% of the diagonal added to the diagonal (as in the scripts of the paper)
+.ridge <- function(V) {
+  i <- cbind(seq_len(nrow(V)), seq_len(nrow(V)))
+  v <- V[i]
+  V[i] <- v + 0.01 * v
+  V
+}
+
+# Connected components of the graph of the non-zero off-diagonal entries;
+# NULL if there is a single component
+.components <- function(V) {
+  m <- nrow(V)
+  if (m <= 1) return(NULL)
+  nz <- V != 0
+  diag(nz) <- FALSE
+  lab <- integer(m)
+  cur <- 0L
+  for (i in seq_len(m)) {
+    if (lab[i]) next
+    cur <- cur + 1L
+    lab[i] <- cur
+    q <- i
+    while (length(q)) {
+      nb <- which(colSums(nz[q, , drop = FALSE]) > 0 & lab == 0L)
+      lab[nb] <- cur
+      q <- nb
+    }
+  }
+  if (cur == 1L) return(NULL)
+  unname(split(seq_len(m), lab))
+}
+
+
+# Covariance read on demand ------------------------------------------------------------
+#
+# An object of class "mpsg_lazy_cov" behaves, for the engine, as the m x m
+# covariance matrix of the estimates of a group in a study: dim() gives
+# c(m, m) and x[i, j] reads the source (matrix in memory, or .rds file, the
+# last file read being kept by the process), takes the rows and columns of the
+# variables, converts correlations to covariances and adds the regularization.
+# The engine only asks for diagonal blocks.
+
+.lazy_cov <- function(src, idx, vars, se = NULL, ridge = FALSE) {
+  structure(list(src = src, idx = as.integer(idx), vars = vars, se = if (is.null(se)) NULL else unname(se), ridge = ridge, m = length(idx)),
+            class = "mpsg_lazy_cov")
+}
+
+.io_cache <- new.env(parent = emptyenv())
+
+.lazy_source <- function(x) {
+  src <- x$src
+  if (!is.character(src)) return(src)
+  if (!identical(.io_cache$path, src)) {
+    .io_cache$M <- NULL
+    M <- .read_rds_matrix(src)
+    rn <- rownames(M)
+    if (is.null(rn)) rn <- colnames(M)
+    .io_cache$M <- M
+    .io_cache$rn <- rn
+    .io_cache$path <- src
+  }
+  if (!identical(.io_cache$rn[x$idx], x$vars)) {
+    stop("The file ", src, " has changed since mpsg_data() was run.", call. = FALSE)
+  }
+  .io_cache$M
+}
+
+.io_clear <- function() {
+  rm(list = ls(.io_cache, all.names = TRUE), envir = .io_cache)
+  invisible(NULL)
+}
+
+#' @export
+dim.mpsg_lazy_cov <- function(x) c(x$m, x$m)
+
+#' @export
+`[.mpsg_lazy_cov` <- function(x, i, j, ..., drop = TRUE) {
+  x <- unclass(x)
+  m <- x$m
+  if (missing(i)) i <- seq_len(m)
+  if (missing(j)) j <- seq_len(m)
+  M <- .lazy_source(x)
+  out <- M[x$idx[i], x$idx[j], drop = FALSE]
+  dimnames(out) <- NULL
+  if (!is.null(x$se)) out <- out * outer(x$se[i], x$se[j])
+  if (x$ridge) {
+    b <- match(i, j)
+    a <- which(!is.na(b))
+    if (length(a)) {
+      k <- cbind(a, b[a])
+      v <- out[k]
+      out[k] <- v + 0.01 * v
+    }
+  }
+  out
+}
+
+#' @export
+print.mpsg_lazy_cov <- function(x, ...) {
+  x <- unclass(x)
+  cat("<covariance of ", x$m, " estimates, read on demand from ",
+      if (is.character(x$src)) x$src else "a matrix in memory", ">\n", sep = "")
+  invisible(x)
+}
+
+# Full covariance matrix of a pair (ND), without blocks
+.pair_cov <- function(pair) {
+  pair$lazy[seq_len(pair$lazy$m), seq_len(pair$lazy$m)]
+}
+
+
+# User-defined blocks --------------------------------------------------------------------
+
+#' Set the blocks of a group yourself
+#'
+#' Splits the variables of a group into blocks, the correlations between
+#' blocks being set to zero (they are ignored in the computation). This makes
+#' the computation of a large group faster and lighter, at the price of an
+#' approximation. The blocks are the same in all the studies.
+#'
+#' The blocks must form a partition of the variables of the group (each
+#' variable in exactly one block); they need not be contiguous. After the
+#' cut, exact blocks (sets of variables without any correlation between them)
+#' are detected again within each block. The share of correlation lost (sum,
+#' over the studies in mode ND, of the squared correlations between blocks,
+#' divided by the sum of all the squared correlations between different
+#' variables) and the largest neglected correlation (in absolute value) are
+#' recorded and shown by [group_info()].
+#'
+#' The statistics of the ad hoc filter are not changed: they are computed by
+#' [mpsg_data()] on the data as given.
+#'
+#' @param data An object of class `"mpsg_data"` (see [mpsg_data()]).
+#' @param group Name of the group.
+#' @param blocks List of blocks, each a vector of positions of variables in the
+#'   group (in the order shown by [group_info()]) or of names of variables.
+#'   `NULL` cancels the blocks set by the user (the exact blocks are used
+#'   again).
+#' @param cut_after Instead of `blocks`: names (or positions) of the variables
+#'   after which the group is cut, in the order of the variables of the
+#'   group. The blocks are then contiguous.
+#'
+#' @return The object `data`, modified.
+#'
+#' @seealso [mpsg_data()], [group_info()].
+#'
+#' @examples
+#' set.seed(1)
+#' m <- 6
+#' R <- 0.5^abs(outer(1:m, 1:m, "-"))
+#' dimnames(R) <- list(paste0("v", 1:m), paste0("v", 1:m))
+#' sumstats <- data.frame(variable = rep(paste0("v", 1:m), 2), group = "A",
+#'                        study = rep(c("S1", "S2"), each = m),
+#'                        beta = rnorm(2 * m, sd = 0.05), se = 0.05)
+#' dat <- mpsg_data(sumstats, n = c(1000, 1000), cor = list(S1 = list(A = R), S2 = list(A = R)))
+#' dat <- set_blocks(dat, "A", cut_after = "v3")
+#' group_info(dat, "A")
+#' dat <- set_blocks(dat, "A", blocks = list(1:2, 3:6))
+#' dat <- set_blocks(dat, "A", blocks = NULL)   # back to the exact blocks
+#' @export
+set_blocks <- function(data, group, blocks, cut_after) {
+  if (!inherits(data, "mpsg_data")) stop("'data' must be an object created by mpsg_data().", call. = FALSE)
+  g <- .which_group(data, group)
+  vars <- data$variables[[g]]
+  m <- length(vars)
+  if (missing(blocks) == missing(cut_after)) {
+    stop("Give either 'blocks' or 'cut_after'.", call. = FALSE)
+  }
+  pairs <- data$pairs[[g]]
+  if (!missing(blocks) && is.null(blocks)) {
+    for (s in seq_along(pairs)) if (pairs[[s]]$mode == "ND") pairs[[s]]["blocks"] <- list(pairs[[s]]$exact_blocks)
+    data$pairs[[g]] <- pairs
+    data$user_blocks[g] <- list(NULL)
+    return(data)
+  }
+  if (!missing(cut_after)) {
+    cuts <- .to_positions(cut_after, vars, "cut_after")
+    if (any(cuts >= m)) stop("'cut_after': the group cannot be cut after its last variable.", call. = FALSE)
+    cuts <- sort(unique(cuts))
+    bl <- unname(split(seq_len(m), findInterval(seq_len(m), cuts + 1L)))
+  } else {
+    if (!is.list(blocks) || !length(blocks)) stop("'blocks' must be a list of vectors (or NULL).", call. = FALSE)
+    bl <- lapply(blocks, .to_positions, vars = vars, arg = "blocks")
+    all_idx <- unlist(bl)
+    dup <- unique(all_idx[duplicated(all_idx)])
+    miss <- setdiff(seq_len(m), all_idx)
+    if (length(dup) || length(miss)) {
+      stop("The blocks must form a partition of the ", m, " variables of group ", group, " (each variable in exactly ",
+           "one block).", if (length(dup)) paste0(" In several blocks: ", paste(utils::head(vars[dup], 10), collapse = ", "),
+                                                   if (length(dup) > 10) ", ...", "."),
+           if (length(miss)) paste0(" In no block: ", paste(utils::head(vars[miss], 10), collapse = ", "),
+                                    if (length(miss) > 10) ", ...", "."), call. = FALSE)
+    }
+  }
+  bl <- lapply(bl, sort)
+  bl <- bl[order(vapply(bl, `[`, integer(1), 1))]
+  lab <- integer(m)
+  for (k in seq_along(bl)) lab[bl[[k]]] <- k
+  between <- outer(lab, lab, "!=")
+  lost <- total <- numeric(0)
+  max_neg <- 0
+  per_study <- data.frame(study = character(0), lost_share = numeric(0), max_neglected = numeric(0),
+                          stringsAsFactors = FALSE)
+  for (s in seq_along(pairs)) {
+    if (pairs[[s]]$mode != "ND") next
+    V <- .pair_cov(pairs[[s]])
+    # correlations of the covariance as given (without the regularization)
+    given <- pairs[[s]]
+    given$lazy$ridge <- FALSE
+    V0 <- .pair_cov(given)
+    d <- diag(V0)
+    R <- V0 / sqrt(outer(d, d))
+    diag(R) <- 0
+    tot <- sum(R^2)
+    lo <- sum(R[between]^2)
+    mx <- if (any(between)) max(abs(R[between])) else 0
+    per_study <- rbind(per_study, data.frame(study = data$studies[s], lost_share = if (tot > 0) lo / tot else 0,
+                                             max_neglected = mx, stringsAsFactors = FALSE))
+    lost <- c(lost, lo)
+    total <- c(total, tot)
+    max_neg <- max(max_neg, mx)
+    V[between] <- 0
+    pairs[[s]]["blocks"] <- list(.components(V))
+  }
+  data$pairs[[g]] <- pairs
+  data$user_blocks[[g]] <- list(blocks = bl, lost_share = if (sum(total) > 0) sum(lost) / sum(total) else 0,
+                                max_neglected = max_neg, per_study = per_study)
+  data
+}
+
+.which_group <- function(data, group) {
+  if (length(group) != 1) stop("'group' must be the name of one group.", call. = FALSE)
+  g <- match(as.character(group), data$groups)
+  if (is.na(g)) stop("Unknown group: ", group, ".", call. = FALSE)
+  g
+}
+
+.to_positions <- function(x, vars, arg) {
+  if (is.character(x)) {
+    p <- match(x, vars)
+    if (anyNA(p)) stop("'", arg, "': unknown variable(s): ", paste(utils::head(x[is.na(p)], 10), collapse = ", "), ".",
+                       call. = FALSE)
+  } else {
+    p <- as.integer(x)
+    if (anyNA(p) || any(p < 1 | p > length(vars) | p != x)) {
+      stop("'", arg, "': positions must be integers between 1 and ", length(vars), ".", call. = FALSE)
+    }
+  }
+  p
+}
+
+
+# Warnings ---------------------------------------------------------------------------------
+#
+# Warnings are recorded with their group and study and given once per type at
+# the end of mpsg_data(), with the number of pairs (group, study) concerned.
+
+.warn_log <- function() {
+  e <- new.env(parent = emptyenv())
+  e$rows <- list()
+  e$msg <- list()
+  e$agg <- list()
+  add <- function(group, study, type, message, aggregate = TRUE) {
+    e$rows[[length(e$rows) + 1L]] <- data.frame(group = as.character(group), study = as.character(study),
+                                                type = type, message = message, stringsAsFactors = FALSE)
+    if (is.null(e$msg[[type]])) {
+      e$msg[[type]] <- message
+      e$agg[[type]] <- aggregate
+    } else if (!aggregate) {
+      e$msg[[type]] <- c(e$msg[[type]], message)
+    }
+  }
+  table <- function() {
+    if (!length(e$rows)) {
+      return(data.frame(group = character(0), study = character(0), type = character(0), message = character(0),
+                        stringsAsFactors = FALSE))
+    }
+    out <- do.call(rbind, e$rows)
+    rownames(out) <- NULL
+    out
+  }
+  emit <- function() {
+    tb <- table()
+    for (type in names(e$msg)) {
+      if (isTRUE(e$agg[[type]]) && !all(is.na(tb$group[tb$type == type]))) {
+        x <- tb[tb$type == type, ]
+        lab <- unique(paste0(x$group, " (", x$study, ")"))
+        warning(e$msg[[type]], " Pairs (group, study) concerned: ", .list_names(lab, 6), ".", call. = FALSE)
+      } else {
+        for (msg in e$msg[[type]]) warning(msg, call. = FALSE)
+      }
+    }
+    invisible(NULL)
+  }
+  # number of warnings given by emit()
+  count <- function() sum(vapply(names(e$msg), function(type) {
+    if (isTRUE(e$agg[[type]])) 1L else length(e$msg[[type]])
+  }, integer(1)))
+  list(add = add, table = table, emit = emit, count = count)
+}

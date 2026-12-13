@@ -9,7 +9,7 @@ test_that("preset 'paper' reproduces the original code (tag v1.1)", {
     f <- E$.mpsg_engine(ref$sumstat, ref$n_s, alpha = cfg$alpha, nlambda = cfg$npts,
                         lambda_min_ratio = cfg$eps,
                         weights = if (cfg$adaptive) "adaptive" else "standard",
-                        control = E$mpsg_control(preset = "paper"), keep_path = TRUE)
+                        control = E$.engine_control(preset = "paper"), keep_path = TRUE)
     label <- sprintf("adaptive = %s, alpha = %.1f", cfg$adaptive, cfg$alpha)
     expect_equal(f$path$lambda, cfg$selmod$lambda, tolerance = 1e-6, label = label)
     expect_equal(f$path$MIC, cfg$selmod$MIC, tolerance = 1e-6, label = label)
@@ -23,26 +23,26 @@ test_that("preset 'paper' reproduces the original code (tag v1.1)", {
   }
 })
 
-test_that("mpsg_control: presets and overrides", {
-  p <- E$mpsg_control(preset = "paper")
+test_that(".engine_control: presets and overrides", {
+  p <- E$.engine_control(preset = "paper")
   expect_identical(p$strategy, "single")
   expect_false(p$warm_start)
   expect_identical(c(p$tol_abs, p$tol_rel), c(1e-3, 1e-2))
   expect_identical(p$lambda_max, "search")
-  d <- E$mpsg_control()
+  d <- E$.engine_control()
   expect_identical(d$strategy, "two_step")
   expect_true(d$warm_start)
   expect_identical(d$n_candidates, 3)
-  o <- E$mpsg_control(preset = "paper", warm_start = TRUE)
+  o <- E$.engine_control(preset = "paper", warm_start = TRUE)
   expect_true(o$warm_start)
   expect_identical(o$strategy, "single")
-  expect_error(E$mpsg_control(screen_factor = 0.5))
+  expect_error(E$.engine_control(screen_factor = 0.5))
 })
 
 test_that("the KKT lambda_max is the smallest lambda giving an empty model", {
   skip_on_cran()
   d <- E$.engine_data(ref$sumstat[1:5], ref$n_s)
-  ctrl <- E$mpsg_control(strategy = "single", tol_abs = 1e-9, tol_rel = 1e-9, max_iter = 2e5)
+  ctrl <- E$.engine_control(strategy = "single", tol_abs = 1e-9, tol_rel = 1e-9, max_iter = 2e5)
   for (adaptive in c(TRUE, FALSE)) for (a in c(0.2, 0.8)) {
     w <- list(w_p = lapply(d$beta, E$f_weight_p_per_group, adaptive = adaptive),
               w_g = lapply(d$beta, E$f_weight_g_per_group, adaptive = adaptive))
@@ -71,11 +71,11 @@ test_that("safeguards on rho", {
   w <- list(w_p = lapply(d$beta, E$f_weight_p_per_group, adaptive = TRUE),
             w_g = lapply(d$beta, E$f_weight_g_per_group, adaptive = TRUE))
   lam <- E$.lambda_max_kkt(d, 0.5, w) * 0.5
-  f <- E$.admm(d, 0.5, lam, w$w_p, w$w_g, 1e-5, 1e-4, E$mpsg_control(rho_max = 8))
+  f <- E$.admm(d, 0.5, lam, w$w_p, w$w_g, 1e-5, 1e-4, E$.engine_control(rho_max = 8))
   expect_lte(f$rho_max_reached, 8)
-  f1 <- E$.admm(d, 0.5, lam, w$w_p, w$w_g, 1e-5, 1e-4, E$mpsg_control(max_iter = 20000))
+  f1 <- E$.admm(d, 0.5, lam, w$w_p, w$w_g, 1e-5, 1e-4, E$.engine_control(max_iter = 20000))
   f0 <- E$.admm(d, 0.5, lam, w$w_p, w$w_g, 1e-5, 1e-4,
-                E$mpsg_control(rho_freeze_s0 = TRUE, max_iter = 20000))
+                E$.engine_control(rho_freeze_s0 = TRUE, max_iter = 20000))
   expect_true(f0$converged)
   expect_identical(unlist(f0$z) != 0, unlist(f1$z) != 0)
 })
@@ -85,11 +85,11 @@ test_that("two-step and single strategies agree with a near-exact solution", {
   ss <- ref$sumstat[1:6]
   grid <- data.frame(alpha = 0.7, lambda = exp(seq(log(20), log(400), length.out = 5)))
   run <- function(ctrl) E$.mpsg_engine(ss, ref$n_s, control = ctrl, lambda_grid = grid)
-  exact <- run(E$mpsg_control(strategy = "single", warm_start = FALSE,
+  exact <- run(E$.engine_control(strategy = "single", warm_start = FALSE,
                               tol_abs = 1e-9, tol_rel = 1e-9, max_iter = 2e5))
   supp <- function(B) unlist(lapply(B, function(x) rowSums(x^2) > 0))
-  for (ctrl in list(E$mpsg_control(), E$mpsg_control(warm_start = FALSE),
-                    E$mpsg_control(strategy = "single"))) {
+  for (ctrl in list(E$.engine_control(), E$.engine_control(warm_start = FALSE),
+                    E$.engine_control(strategy = "single"))) {
     f <- run(ctrl)
     expect_identical(f$best_index, exact$best_index)
     expect_identical(supp(f$beta), supp(exact$beta))

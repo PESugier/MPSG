@@ -145,7 +145,7 @@ metapsg_gv <- function(sumstat, n_s, alpha=0.1, lambda, gwas = FALSE,
 #'   dimension `n_g x K` of estimated effects (one row per variable of the
 #'   group, one column per study), and `cov_inv`, a numeric array of dimension
 #'   `n_g x n_g x K` of inverse covariance matrices of these estimates (see
-#'   [f_cpp_inv_var()]).
+#'   `f_cpp_inv_var()`).
 #' @param n_s Numeric vector of length `K`: number of individuals in each
 #'   study, in the same order as the columns of `beta`.
 #' @param alpha Single numeric value: share of the penalty given to the
@@ -195,10 +195,10 @@ metapsg_gv <- function(sumstat, n_s, alpha=0.1, lambda, gwas = FALSE,
 #' @references Sugier, P.-E., Asgari, Y., Sedki, M., Truong, T. and Liquet, B.
 #'   (2025). Biostatistics, 26(1), kxaf037. \doi{10.1093/biostatistics/kxaf037}
 #'
-#' @seealso [f_selec_mod_metapsg_gv_parallel()] for several values of `alpha`
-#'   and model selection, [f_cpp_inv_var()].
+#' @seealso `f_selec_mod_metapsg_gv_parallel()` for several values of `alpha`
+#'   and model selection, `f_cpp_inv_var()`.
 #'
-#' @export
+#' @noRd
 f_selec_mod_metapsg_gv <- function(sumstat, n_s, alpha, adaptive=TRUE, same_var = FALSE, gwas = FALSE, rho=1, t_inc=2, t_dec=2, mu=10, max_iter = 1000, tol_abs = 1e-03, tol_rel = 1e-02, eps=1e-02, npts=20){
   if (isTRUE(same_var)) warning("'same_var' is not supported and is ignored.")
   selmod <- data.frame(alpha=NA, lambda=NA, MIC=NA, iter=NA, norm_betah=NA)

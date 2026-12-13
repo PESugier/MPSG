@@ -9,6 +9,11 @@
 Implementation of the method described in Sugier et al. (2025),
 Biostatistics, 26(1), kxaf037, doi:10.1093/biostatistics/kxaf037.
 }
+\details{
+The analysis has three steps: prepare the data with \code{\link[=mpsg_data]{mpsg_data()}}, fit the
+model with \code{\link[=mpsg_fit]{mpsg_fit()}}, and read the results with \code{\link[=selected_groups]{selected_groups()}},
+\code{\link[=selected_variables]{selected_variables()}}, \code{\link[=adhoc_details]{adhoc_details()}} and the other accessor functions.
+}
 \seealso{
 Useful links:
 \itemize{

@@ -22,10 +22,10 @@ for (g in seq_len(G)) {
   ids <- which(annoted_gene == genes[g]); mg <- length(ids)
   s <- SUMSTAT_bglm_gaussian[[g]]
   covar <- array(0, c(mg, mg, 2)); covar[, , 1] <- s$sigmah1; covar[, , 2] <- s$sigmah2
-  ci <- tryCatch(suppressWarnings(f_cpp_inv_var(covar = covar)), error = function(e) NULL)
+  ci <- tryCatch(suppressWarnings(MPSG:::f_cpp_inv_var(covar = covar)), error = function(e) NULL)
   if (is.null(ci)) {
     for (k in 1:2) covar[, , k] <- covar[, , k] + 0.01 * diag(diag(covar[, , k]))
-    ci <- f_cpp_inv_var(covar = covar)
+    ci <- MPSG:::f_cpp_inv_var(covar = covar)
   }
   beta <- cbind(s$betah1, s$betah2)
   rownames(beta) <- annoted_snp[ids, ]
@@ -43,10 +43,10 @@ for (wt in c("adaptive", "standard")) {
 
   fits <- list(paper = E$.mpsg_engine(sumstat, n_s, alpha = seq(0.1, 0.9, 0.1), nlambda = 30,
                                       lambda_min_ratio = 1e-3, weights = wt, ncores = ncpu,
-                                      control = E$mpsg_control(preset = "paper")),
+                                      control = E$.engine_control(preset = "paper")),
                default = E$.mpsg_engine(sumstat, n_s, alpha = seq(0.1, 0.9, 0.1), nlambda = 30,
                                         lambda_min_ratio = 1e-3, weights = wt, ncores = ncpu,
-                                        control = E$mpsg_control()))
+                                        control = E$.engine_control()))
   for (nm in names(fits)) {
     f <- fits[[nm]]
     sel <- selected(f$beta)

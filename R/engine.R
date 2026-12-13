@@ -20,7 +20,7 @@
 #                     (lambda_max = "kkt": exact top of the grid, see .lambda_max_kkt).
 # preset = "paper"  : procedure of the paper. Any argument given explicitly
 #                     overrides the preset.
-mpsg_control <- function(preset = c("default", "paper"), strategy, warm_start,
+.engine_control <- function(preset = c("default", "paper"), strategy, warm_start,
                          tol_abs, tol_rel, screen_factor, n_candidates,
                          dual_scale, rho_freeze_s0, rho_min, rho_max, lambda_max,
                          rho = 1, mu = 10, t_inc = 2, t_dec = 2, max_iter = 1000) {
@@ -54,7 +54,7 @@ mpsg_control <- function(preset = c("default", "paper"), strategy, warm_start,
             out$n_candidates >= 1, out$rho > 0, out$rho_min >= 0, out$rho_max > out$rho_min,
             out$rho >= out$rho_min, out$rho <= out$rho_max,
             out$mu > 0, out$t_inc > 1, out$t_dec > 1, out$max_iter >= 1)
-  structure(out, class = "mpsg_control")
+  structure(out, class = "mpsg_engine_control")
 }
 
 
@@ -266,11 +266,11 @@ mpsg_control <- function(preset = c("default", "paper"), strategy, warm_start,
 .mpsg_engine <- function(sumstat, n_s, alpha = seq(0.1, 0.9, by = 0.1), nlambda = 30,
                          lambda_min_ratio = 1e-3, weights = c("adaptive", "standard"),
                          criterion = c("inverse_variance", "unweighted"), ncores = 1,
-                         control = mpsg_control(), keep_path = FALSE, lambda_grid = NULL,
+                         control = .engine_control(), keep_path = FALSE, lambda_grid = NULL,
                          .parallel_type = "auto") {
   weights <- match.arg(weights)
   criterion <- match.arg(criterion)
-  stopifnot(inherits(control, "mpsg_control"), length(alpha) >= 1,
+  stopifnot(inherits(control, "mpsg_engine_control"), length(alpha) >= 1,
             all(alpha > 0 & alpha < 1), nlambda >= 1)
   t_start <- Sys.time()
   timing <- c(lambda_max = NA_real_, exploration = NA_real_, refinement = 0, total = NA_real_)

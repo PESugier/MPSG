@@ -22,11 +22,11 @@ for (g in seq_len(G)) {
   ids <- which(annoted_gene == genes[g]); mg <- length(ids)
   s <- SUMSTAT_bglm_gaussian[[g]]
   covar <- array(0, c(mg, mg, 2)); covar[, , 1] <- s$sigmah1; covar[, , 2] <- s$sigmah2
-  ci <- tryCatch(f_cpp_inv_var(covar = covar, same_var = FALSE), error = function(e) NULL)
+  ci <- tryCatch(MPSG:::f_cpp_inv_var(covar = covar, same_var = FALSE), error = function(e) NULL)
   if (is.null(ci)) {
     ridged <- c(ridged, genes[g])
     for (k in 1:2) covar[, , k] <- covar[, , k] + 0.01 * diag(diag(covar[, , k]))
-    ci <- f_cpp_inv_var(covar = covar, same_var = FALSE)
+    ci <- MPSG:::f_cpp_inv_var(covar = covar, same_var = FALSE)
   }
   sumstat[[g]] <- list(beta = cbind(s$betah1, s$betah2), cov_inv = ci)
 }
@@ -41,7 +41,7 @@ configs <- list(
 summary_lines <- character(0)
 for (cfg in configs) {
   t0 <- Sys.time()
-  res <- f_selec_mod_metapsg_gv_parallel(sumstat, n_s, alpha = seq(0.1, 0.9, 0.1), adaptive = cfg$adaptive,
+  res <- MPSG:::f_selec_mod_metapsg_gv_parallel(sumstat, n_s, alpha = seq(0.1, 0.9, 0.1), adaptive = cfg$adaptive,
                                          same_var = FALSE, rho = 1, t_inc = 2, t_dec = 2, mu = 10,
                                          max_iter = 1000, tol_abs = 1e-03, tol_rel = 1e-02,
                                          eps = 1e-03, npts = 30, ncpu = ncpu)

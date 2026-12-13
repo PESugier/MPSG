@@ -7,10 +7,12 @@ write the "References" sections of the documentation and of the vignette.
 
 | Package | Use | Field in `DESCRIPTION` | License | Notes |
 |---|---|---|---|---|
-| stats, utils, parallel | computations, parallelism of the engine | Imports | part of R (GPL-2 \| GPL-3) | no constraint |
-| foreach | parallelism of the legacy functions | Imports | Apache License 2.0 | to be removed (decision 23) |
-| doParallel | parallelism of the legacy functions | Imports | GPL-2 | to be removed (decision 23); GPL-2 only is considered incompatible with GPL-3 by the FSF |
+| stats, utils, parallel | computations, parallelism of the engines and of the legacy functions | Imports | part of R (GPL-2 \| GPL-3) | no constraint |
 | testthat | tests | Suggests | MIT | no constraint |
+
+foreach (Apache License 2.0) and doParallel (GPL-2), used by the legacy
+functions up to version 1.1.9000, are no longer dependencies: the legacy
+functions now use the package parallel.
 
 Development tools (not dependencies): roxygen2 (documentation), Rcpp and
 RcppArmadillo (only `dev/verification/make_reference_15genes.R`, which
@@ -30,7 +32,11 @@ No code is copied from other packages.
 | Adaptive weights | `f_weight_*_per_group` | Zou H (2006). The adaptive lasso and its oracle properties. *JASA*, 101(476), 1418-1429. |
 
 The eigen-decomposition used for the update of B is standard linear algebra
-(no citation needed).
+(no citation needed). So are the detection of exact blocks of a covariance
+matrix (connected components of its non-zero entries, `.components`) and the
+reconstruction of covariances from correlations and standard errors
+(`mpsg_data`). The ad hoc post-selection filter (`mpsg_data`, `mpsg_fit`) is
+the one of Sugier et al. (2025).
 
 ## Data
 

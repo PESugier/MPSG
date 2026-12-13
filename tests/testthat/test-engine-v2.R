@@ -45,7 +45,7 @@ test_that("at the precision of reference, the engine retains the model of the cu
   grid <- grid[round(grid$alpha, 10) %in% c(0.3, 0.7), ]
   ref <- E$.mpsg_engine(fx$main$sumstat |> lapply(function(g) list(beta = g$beta, cov_inv = E$f_cpp_inv_var(g$covar))),
                         fx$main$n_s, weights = w, lambda_grid = grid,
-                        control = E$mpsg_control(strategy = "single", warm_start = TRUE, tol_abs = 1e-7,
+                        control = E$.engine_control(strategy = "single", warm_start = TRUE, tol_abs = 1e-7,
                                                  tol_rel = 1e-6, max_iter = 1e5))
   f <- fit_v2(fx$main$sumstat, fx$main$n_s, w, grid,
               control = E$.v2_control(explore = c(1e-7, 1e-6), refine = c(1e-7, 1e-6), max_iter = 1e5, rule = "all"))

@@ -27,11 +27,13 @@
 \item{threshold}{For \code{"manhattan"}: optional p-value at which a horizontal
 line is drawn (for instance \code{5e-8}).}
 
-\item{thin}{For \code{"manhattan"}: if \code{TRUE}, only one in ten of the variables
-that are not selected and have \code{p > 0.01} in a study is drawn in this
-study (faster and lighter for large data; the selected variables and all
-variables with \code{p <= 0.01} are always drawn). Default: \code{TRUE} above
-100,000 variables.}
+\item{thin}{For \code{"manhattan"}: if \code{TRUE}, the variables of the groups not
+selected by MPSG that have \code{p > 0.01} in a study are thinned in this
+study: one point is drawn per cell of a fine grid (about 1,200 columns and
+300 rows per panel, finer than the size of a point) and per shade of
+grey, so that the figure looks the same but is faster to draw and lighter.
+All the variables of the selected groups and all the variables with
+\code{p <= 0.01} are drawn. Default: \code{TRUE} above 100,000 variables.}
 
 \item{...}{Not used.}
 }
@@ -60,7 +62,7 @@ value of \code{alpha}, as a difference from the best MIC in units (one unit is
 the cost of one more non-zero estimate in every study): exploration in
 thin lines, refined points as dots, the model retained circled and the
 near-equivalent models (within one unit of the best MIC) as triangles.
-The vertical axis is limited to the region of the best models.
+The axes are limited to the region of the best models.
 \item \code{"effects"}: penalized estimates of the variables selected in one group
 (argument \code{group}), one colour per study, to compare their signs.
 \item \code{"adhoc"}: ad hoc filter, \code{Q_s / threshold} for each group selected by

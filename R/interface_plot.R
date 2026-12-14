@@ -24,7 +24,7 @@ utils::globalVariables(c("xc", "y", "study", "colour", "xmin", "xmax", "fill", "
 #'   the cost of one more non-zero estimate in every study): exploration in
 #'   thin lines, refined points as dots, the model retained circled and the
 #'   near-equivalent models (within one unit of the best MIC) as triangles.
-#'   The vertical axis is limited to the region of the best models.
+#'   The axes are limited to the region of the best models.
 #' * `"effects"`: penalized estimates of the variables selected in one group
 #'   (argument `group`), one colour per study, to compare their signs.
 #' * `"adhoc"`: ad hoc filter, `Q_s / threshold` for each group selected by
@@ -38,11 +38,13 @@ utils::globalVariables(c("xc", "y", "study", "colour", "xmin", "xmax", "fill", "
 #' @param group For `"effects"`: name of a group selected by MPSG.
 #' @param threshold For `"manhattan"`: optional p-value at which a horizontal
 #'   line is drawn (for instance `5e-8`).
-#' @param thin For `"manhattan"`: if `TRUE`, only one in ten of the variables
-#'   that are not selected and have `p > 0.01` in a study is drawn in this
-#'   study (faster and lighter for large data; the selected variables and all
-#'   variables with `p <= 0.01` are always drawn). Default: `TRUE` above
-#'   100,000 variables.
+#' @param thin For `"manhattan"`: if `TRUE`, the variables of the groups not
+#'   selected by MPSG that have `p > 0.01` in a study are thinned in this
+#'   study: one point is drawn per cell of a fine grid (about 1,200 columns and
+#'   300 rows per panel, finer than the size of a point) and per shade of
+#'   grey, so that the figure looks the same but is faster to draw and lighter.
+#'   All the variables of the selected groups and all the variables with
+#'   `p <= 0.01` are drawn. Default: `TRUE` above 100,000 variables.
 #' @param ... Not used.
 #'
 #' @return A ggplot object.
@@ -147,6 +149,7 @@ plot.mpsg_fit <- function(x, type = c("manhattan", "mic_path", "effects", "adhoc
     if (x$groups[g] %in% sel_g) rowSums(x$coefficients[[g]] != 0) > 0 else rep(FALSE, m[g])
   }), use.names = FALSE)
   in_kept <- x$groups[gidx] %in% kept_g
+  in_sel <- x$groups[gidx] %in% sel_g
   if (is.null(thin)) thin <- P > 1e5
   rows <- lapply(seq_along(x$studies), function(s) {
     b <- unlist(lapply(est$beta, function(z) z[, s]), use.names = FALSE)
@@ -154,7 +157,7 @@ plot.mpsg_fit <- function(x, type = c("manhattan", "mic_path", "effects", "adhoc
     y <- -(stats::pnorm(-abs(b / se), log.p = TRUE) + log(2)) / log(10)
     colour <- ifelse(sel_var, ifelse(in_kept, .col_selected, "grey25"), .col_greys[shade + 1L])
     keep <- rep(TRUE, P)
-    if (thin) keep <- sel_var | y >= 2 | (seq_len(P) %% 10L == 0L)
+    if (thin) keep <- .thin_keep(xc, y, shade, in_sel | y >= 2)
     data.frame(xc = xc[keep], y = y[keep], study = x$studies[s], colour = colour[keep], sel = sel_var[keep],
                stringsAsFactors = FALSE)
   })
@@ -198,8 +201,7 @@ plot.mpsg_fit <- function(x, type = c("manhattan", "mic_path", "effects", "adhoc
   }
   p <- p + ggplot2::facet_grid(study ~ ., scales = "free_y") +
     ggplot2::labs(x = xlab, y = expression(-log[10](p)),
-                  subtitle = if (adhoc) "Coloured bands: groups selected after the ad hoc filter; grey bands: groups removed by the filter"
-                             else "Coloured bands: groups selected by MPSG (before the ad hoc filter)") +
+                  subtitle = .manhattan_subtitle(sel_g, kept_g, adhoc)) +
     ggplot2::theme_bw() +
     ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(), panel.grid.minor = ggplot2::element_blank())
   if (!is.null(breaks)) {
@@ -208,6 +210,30 @@ plot.mpsg_fit <- function(x, type = c("manhattan", "mic_path", "effects", "adhoc
     p <- p + ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.01))
   }
   p
+}
+
+# Thinning of a Manhattan panel: the points in `always` are kept; of the others,
+# one per cell of a grid of nx columns and ny rows over the panel and per shade
+.thin_keep <- function(xc, y, shade, always, nx = 1200L, ny = 300L) {
+  keep <- always
+  rest <- which(!always)
+  if (!length(rest)) return(keep)
+  xr <- range(xc)
+  wx <- if (diff(xr) > 0) diff(xr) / nx else 1
+  ymax <- max(y, 1e-12)
+  ix <- floor((xc[rest] - xr[1]) / wx)
+  iy <- floor(y[rest] / ymax * ny)
+  key <- (ix * (ny + 1) + iy) * 2 + shade[rest]
+  keep[rest[!duplicated(key)]] <- TRUE
+  keep
+}
+
+.manhattan_subtitle <- function(sel_g, kept_g, adhoc) {
+  if (!length(sel_g)) return("No group selected by MPSG")
+  if (!adhoc) return("Coloured bands: groups selected by MPSG (before the ad hoc filter)")
+  if (!length(kept_g)) return("No group kept by the ad hoc filter; grey bands: groups selected by MPSG and removed by the filter")
+  if (length(kept_g) == length(sel_g)) return("Coloured bands: groups selected after the ad hoc filter (no group removed by the filter)")
+  "Coloured bands: groups selected after the ad hoc filter; grey bands: groups removed by the filter"
 }
 
 .plot_mic_path <- function(x) {
@@ -227,6 +253,10 @@ plot.mpsg_fit <- function(x, type = c("manhattan", "mic_path", "effects", "adhoc
   retained <- data.frame(log_lambda = log(x$lambda), units = 0)
   cap <- max(10, min(100, 1.1 * max(refined$units)))
   low <- min(0, explored$units, na.rm = TRUE)
+  # horizontal axis: values of lambda whose points are drawn within the vertical limits
+  shown <- c(explored$log_lambda[!is.na(explored$units) & explored$units <= cap], refined$log_lambda, retained$log_lambda)
+  xr <- range(shown)
+  if (diff(xr) == 0) xr <- xr + c(-0.5, 0.5)
   ggplot2::ggplot(explored, ggplot2::aes(x = log_lambda, y = units, colour = alpha_f)) +
     ggplot2::geom_hline(yintercept = 0, colour = "grey50", linewidth = 0.3) +
     ggplot2::geom_hline(yintercept = 1, linetype = "dashed", colour = "grey50", linewidth = 0.3) +
@@ -236,7 +266,7 @@ plot.mpsg_fit <- function(x, type = c("manhattan", "mic_path", "effects", "adhoc
     ggplot2::geom_point(data = retained, ggplot2::aes(x = log_lambda, y = units), inherit.aes = FALSE,
                         shape = 1, size = 5, stroke = 1.1, colour = "black") +
     ggplot2::scale_colour_viridis_d(name = "alpha", end = 0.9) +
-    ggplot2::coord_cartesian(ylim = c(low, cap)) +
+    ggplot2::coord_cartesian(xlim = xr, ylim = c(low, cap)) +
     ggplot2::labs(x = expression(log(lambda)), y = "MIC - best MIC (units)",
                   subtitle = if (x$preset == "paper") "Settings of the paper: every point fitted once; circle: model retained"
                              else paste("Lines: exploration; dots: refined points; circle: model retained;",

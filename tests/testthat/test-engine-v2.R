@@ -159,40 +159,6 @@ test_that("the safeguard against empty models changes the retained model", {
   expect_lt(f$MIC, f0$MIC)
 })
 
-test_that("screening of the values of alpha: same model as without it on the fixture, choices recorded", {
-  # sub-grid: 5 values of alpha
-  for (w in "adaptive") {
-    grid <- fx$main[[w]]$grid
-    grid <- grid[round(grid$alpha, 10) %in% c(0.1, 0.3, 0.5, 0.7, 0.9), ]
-    f0 <- fit_v2(fx$main$sumstat, fx$main$n_s, w, grid)
-    for (k in 2) {
-      f <- fit_v2(fx$main$sumstat, fx$main$n_s, w, grid, control = E$.v2_control(alpha_screening = TRUE, screening_factor = k))
-      expect_identical(f$best_id, f0$best_id, label = w)
-      expect_identical(f$MIC, f0$MIC, label = w)
-      expect_identical(f$beta, f0$beta, label = w)
-      scr <- f$diagnostics$alpha_screening
-      expect_identical(nrow(scr), 5L)
-      expect_identical(scr$approx_best, sort(scr$approx_best))
-      # every point refined with screening is refined identically without it
-      r0 <- f0$refined[match(f$refined$id, f0$refined$id), ]
-      expect_identical(f$refined$MIC, r0$MIC, label = w)
-    }
-  }
-  # a value of alpha is skipped when its best approximate MIC is far above the best refined MIC
-  grid <- fx$main$standard$grid
-  grid <- grid[round(grid$alpha, 10) %in% c(0.1, 0.3, 0.5, 0.7, 0.9), ]
-  f <- fit_v2(fx$main$sumstat, fx$main$n_s, "standard", grid,
-              control = E$.v2_control(alpha_screening = TRUE, screening_factor = 1e-9))
-  scr <- f$diagnostics$alpha_screening
-  skipped <- which(!scr$refined)
-  if (length(skipped)) {
-    k <- skipped[1]
-    expect_gte(scr$approx_best[k] - scr$margin_before[k] * f$unit, scr$best_refined_before[k])
-    expect_false(any(f$refined$alpha %in% scr$alpha[skipped]))
-  }
-  expect_null(fit_v2(fx$main$sumstat, fx$main$n_s, "standard", grid)$diagnostics$alpha_screening)
-})
-
 test_that("cost of the refinement and stability of the group selection are consistent", {
   grid <- fx$main$adaptive$grid
   f <- fit_v2(fx$main$sumstat, fx$main$n_s, "adaptive", grid)

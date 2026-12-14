@@ -14,8 +14,7 @@ mpsg_control(
   max_iter = 1000,
   window = 8,
   empty_guard = TRUE,
-  max_ext = 10,
-  alpha_screening = FALSE
+  max_ext = 10
 )
 }
 \arguments{
@@ -49,10 +48,6 @@ the best point of the exploration is the empty model (default \code{TRUE}).}
 
 \item{max_ext}{Maximum number of steps of the extension of the grid below
 its smallest value of \code{lambda} (default 10; 0 disables the extension).}
-
-\item{alpha_screening}{Logical: skip the refinement of the values of \code{alpha}
-that cannot compete (default \code{FALSE}; see the section \emph{Screening of the
-values of alpha}).}
 }
 \value{
 An object of class \code{"mpsg_control"}, to be passed to \code{\link[=mpsg_fit]{mpsg_fit()}}.
@@ -97,21 +92,6 @@ step on the log scale, at most \code{max_ext} steps, while the MIC improves).
 Only the solutions within \code{window} positions of the best point of each
 \code{alpha} are kept in memory after the exploration; a point outside this
 window is recomputed if needed (same result, more time).
-}
-
-\section{Screening of the values of alpha (\code{alpha_screening = TRUE})}{
-
-An optional acceleration of the refinement, off by default. The values of
-\code{alpha} are refined one at a time, in the order of their best MIC in the
-exploration (smallest first), each with the complete rule above. Before
-refining the next value, let \code{e} be the largest difference, in units of MIC,
-between the refined and the exploration MIC of all the points refined so
-far, and \verb{d = max(1, 2 e)} units. If the best exploration MIC of this value
-of \code{alpha} exceeds the best refined MIC by at least \code{d} units, this value and
-all the following ones are skipped. The model retained is the same as
-without screening unless a skipped value of \code{alpha} would have given a
-better refined MIC than its exploration suggested by more than this margin.
-The values skipped are reported by \code{summary()} of the fit.
 }
 
 \section{Reproducing Sugier et al. (2025) (\code{preset = "paper"})}{

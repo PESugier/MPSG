@@ -178,7 +178,7 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
          nonconv_refine = d$nonconv_refine, fits_refine = sum(d$refine_cost$n_fits),
          n_points_refined = d$n_points_refined, n_points_exact = d$n_points_exact, rounds = d$rounds,
          n_empty_guard = d$n_empty_guard, empty_guard_used = d$empty_guard_used, extensions = d$extensions,
-         alpha_screening = d$alpha_screening, refine_cost = d$refine_cost,
+         refine_cost = d$refine_cost,
          n_recomputed = d$n_recomputed, states_peak_bytes = d$states_peak_bytes,
          combination_gap = d$combination_gap,
          idle = d$idle, best_id = f$best_id, best_index = f$best_index))

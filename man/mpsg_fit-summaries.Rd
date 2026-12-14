@@ -42,8 +42,7 @@ The diagnostics are: the number of fits of a group at a point of the grid
 that reached the maximum number of iterations, out of all the fits
 (exploration and refinement; see \code{max_iter} in \code{\link[=mpsg_control]{mpsg_control()}}), the number
 of points refined, the uses of the second search from the best non-empty
-point, the extensions of the grid below its smallest \code{lambda} and, with
-\code{alpha_screening = TRUE}, the values of \code{alpha} skipped.
+point and the extensions of the grid below its smallest \code{lambda}.
 }
 \examples{
 set.seed(2)

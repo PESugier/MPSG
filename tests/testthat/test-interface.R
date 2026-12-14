@@ -398,20 +398,11 @@ test_that("display: p-values below 1e-300, Q with one decimal, many groups remov
   expect_output(print(f), "12 groups removed \\(X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, \\.\\.\\. \\(12 in all\\)\\)")
 })
 
-test_that("screening of the values of alpha: same model on small data, reported by summary()", {
-  d <- mpsg_data(x$long, n = x$n, cov = x$cov)
-  ctrl <- mpsg_control(alpha = c(0.3, 0.5, 0.7), nlambda = 10)
-  f <- mpsg_fit(d, control = ctrl)
-  fs <- mpsg_fit(d, control = mpsg_control(alpha = c(0.3, 0.5, 0.7), nlambda = 10, alpha_screening = TRUE))
-  expect_false(mpsg_control()$alpha_screening)
-  expect_identical(fs$MIC, f$MIC)
-  expect_identical(fs$coefficients, f$coefficients)
-  scr <- fs$diagnostics$alpha_screening
-  expect_identical(nrow(scr), 3L)
-  expect_true(scr$refined[1])
-  expect_output(print(summary(fs)), "Screening of the values of alpha")
-  expect_error(mpsg_control(alpha_screening = NA), "TRUE or FALSE")
-  expect_warning(mpsg_control(preset = "paper", alpha_screening = TRUE), "Ignored")
+test_that("the screening of the values of alpha is no longer an option", {
+  expect_error(mpsg_control(alpha_screening = TRUE))
+  expect_null(mpsg_control()$alpha_screening)
+  expect_false("alpha_screening" %in% names(mpsg_control()$engine))
+  expect_error(mpsg_control(empty_guard = NA), "TRUE or FALSE")
 })
 
 test_that("summaries of the data", {

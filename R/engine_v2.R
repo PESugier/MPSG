@@ -25,9 +25,7 @@
 #     refined point of an alpha is its smallest lambda and lies within one unit
 #     of the best MIC, the grid of this alpha is extended below (same step in
 #     log scale, at most max_ext steps, while the MIC improves). The model is the
-#     best refined MIC. Optionally (alpha_screening, off by default), the values
-#     of alpha are refined one at a time by increasing best approximate MIC, and
-#     the remaining ones are skipped once they cannot compete (see .v2_control).
+#     best refined MIC.
 #
 # Data. For every group (m variables, S studies): the estimates (m x S) and, for
 # every study, either the covariance of the estimates (mode "ND": one block, or
@@ -58,23 +56,14 @@ NULL
 # rule = "loc": local rule, with the safeguard against empty models if
 # empty_guard = TRUE; rule = "all":
 # every point of the grid is refined (used to compare with reference solutions).
-# alpha_screening = TRUE (rule "loc" only): the values of alpha are refined one
-# at a time, by increasing best approximate MIC, and the remaining ones are
-# skipped as soon as the best approximate MIC of the next one exceeds the best
-# refined MIC by at least max(1, screening_factor * e) units, e being the largest
-# difference between refined and approximate MIC observed so far (in units).
 .v2_control <- function(explore = c(1e-2, 1e-1), refine = c(1e-4, 1e-3), max_iter = 1000L,
                         rule = c("loc", "all"), empty_guard = TRUE, window = 8, max_ext = 10L,
-                        alpha_screening = FALSE, screening_factor = 2,
                         rho = 1, mu = 10, t_inc = 2, t_dec = 2) {
   rule <- match.arg(rule)
   stopifnot(length(explore) == 2, all(explore > 0), length(refine) == 2, all(refine > 0),
-            max_iter >= 1, window >= 0, max_ext >= 0, rho > 0, mu > 0, t_inc > 1, t_dec > 1,
-            is.logical(alpha_screening), length(alpha_screening) == 1, !is.na(alpha_screening),
-            is.numeric(screening_factor), length(screening_factor) == 1, screening_factor > 0)
+            max_iter >= 1, window >= 0, max_ext >= 0, rho > 0, mu > 0, t_inc > 1, t_dec > 1)
   list(explore = explore, refine = refine, max_iter = as.integer(max_iter), rule = rule,
        empty_guard = isTRUE(empty_guard), window = window, max_ext = as.integer(max_ext),
-       alpha_screening = alpha_screening, screening_factor = screening_factor,
        admm = list(rho = rho, mu = mu, t_inc = t_inc, t_dec = t_dec, max_iter = as.integer(max_iter),
                    rho_min = 0, rho_max = Inf, rho_freeze_s0 = FALSE, dual_scale = "u"))
 }
@@ -746,7 +735,6 @@ NULL
   ext <- data.frame(alpha = numeric(0), steps = integer(0), improved = integer(0))
   ext_ids <- character(0)
   srch <- list()
-  screening <- NULL
   if (control$rule == "all") {
     descs <- lapply(order(seq_len(nrow(grid))), function(p) {
       ai <- match(grid$alpha[p], alpha)
@@ -792,37 +780,7 @@ NULL
       }
       srch
     }
-    screening <- NULL
-    if (!isTRUE(control$alpha_screening)) {
-      srch <- run_rounds(unlist(lapply(seq_len(A), make_srch), recursive = FALSE))
-    } else {
-      # values of alpha refined one at a time, by increasing best approximate MIC
-      a_best <- vapply(seq_len(A), function(ai) min(approx[ord[[ai]]]), numeric(1))
-      a_order <- order(a_best)
-      screening <- data.frame(alpha = alpha[a_order], approx_best = a_best[a_order], rank = seq_len(A),
-                              refined = FALSE, best_refined_before = NA_real_, e_before = NA_real_,
-                              margin_before = NA_real_)
-      best_ref <- Inf
-      e_max <- 0
-      for (k in seq_len(A)) {
-        ai <- a_order[k]
-        if (k > 1L) {
-          margin <- max(1, control$screening_factor * e_max)
-          screening$best_refined_before[k] <- best_ref
-          screening$e_before[k] <- e_max
-          screening$margin_before[k] <- margin
-          if (a_best[ai] - margin * unit >= best_ref) break
-        }
-        s_ai <- run_rounds(make_srch(ai))
-        srch <- c(srch, s_ai)
-        screening$refined[k] <- TRUE
-        pos <- sort(unique(unlist(lapply(s_ai, `[[`, "rpos"))))
-        p <- ord[[ai]][pos]
-        mic_r <- vapply(paste0("p", p), function(id) cache[[id]]$MIC, numeric(1))
-        best_ref <- min(best_ref, mic_r)
-        e_max <- max(e_max, abs(mic_r - approx[p]) / unit)
-      }
-    }
+    srch <- run_rounds(unlist(lapply(seq_len(A), make_srch), recursive = FALSE))
     rpos <- lapply(seq_len(A), function(ai) sort(unique(unlist(lapply(srch, function(s) if (s$ai == ai) s$rpos)))))
     # extension below the smallest lambda of the grid
     done_ext <- rep(FALSE, A)
@@ -992,7 +950,7 @@ NULL
          points_recomputed = unique(points_recomputed), states_peak_bytes = ex$bytes,
          combination_gap = (best$MIC - combo) / unit,
          combination_groups_changed = which(smat[cbind(seq_len(G), jmin)] != smat[, jb]),
-         refine_cost = refine_cost, alpha_screening = screening,
+         refine_cost = refine_cost,
          idle = idle, n_workers = n_workers, assignment = assign_ids, time_group_step0 = t_group0),
        timing = timing, control = control, weights = weights)
 }

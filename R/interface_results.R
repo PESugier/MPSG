@@ -268,8 +268,7 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
 #' that reached the maximum number of iterations, out of all the fits
 #' (exploration and refinement; see `max_iter` in [mpsg_control()]), the number
 #' of points refined, the uses of the second search from the best non-empty
-#' point, the extensions of the grid below its smallest `lambda` and, with
-#' `alpha_screening = TRUE`, the values of `alpha` skipped.
+#' point and the extensions of the grid below its smallest `lambda`.
 #'
 #' @param x An object of class `"mpsg_fit"` or `"summary.mpsg_fit"`.
 #' @param object An object of class `"mpsg_fit"`.
@@ -374,14 +373,6 @@ print.summary.mpsg_fit <- function(x, ...) {
                 if (is.null(ext) || !nrow(ext)) "none" else paste(sprintf("alpha = %s (%d step%s)", format(ext$alpha),
                                                                          ext$steps, ifelse(ext$steps > 1, "s", "")),
                                                                  collapse = ", ")))
-    scr <- d$alpha_screening
-    if (!is.null(scr)) {
-      skipped <- scr$alpha[!scr$refined]
-      cat(sprintf("  Screening of the values of alpha: %s\n",
-                  if (length(skipped)) sprintf("%d of %d skipped (%s)", length(skipped), nrow(scr),
-                                               paste(format(sort(skipped)), collapse = ", "))
-                  else sprintf("none of the %d values skipped", nrow(scr))))
-    }
   }
   tm <- f$timing
   cat(sprintf("\nTime: %s on %d core%s", .fmt_time(tm[["elapsed"]]), f$ncores, if (f$ncores > 1) "s" else ""))

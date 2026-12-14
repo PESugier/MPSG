@@ -53,3 +53,41 @@ test_that("plots of the settings of the paper", {
   expect_no_warning(ggplot2::ggplotGrob(plot(f, type = "mic_path")))
   expect_output(print(summary(f)), "not available with the settings of the paper")
 })
+
+test_that("Manhattan plot: subtitle without selected group, thinning on a grid; MIC path limited to the best models", {
+  skip_if_not_installed("ggplot2")
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  f <- sim_plot_fit()
+  # no group selected: no mention of bands
+  f0 <- f
+  f0$selected <- list(mpsg = character(0), adhoc = character(0))
+  expect_identical(plot(f0)$labels$subtitle, "No group selected by MPSG")
+  expect_no_warning(ggplot2::ggplotGrob(plot(f0)))
+  f1 <- f
+  f1$selected$adhoc <- character(0)
+  expect_match(plot(f1)$labels$subtitle, "^No group kept by the ad hoc filter")
+  # thinning: the points of "always" are all kept, the others at most one per cell and per shade, and every
+  # occupied cell keeps one point
+  set.seed(1)
+  n <- 2e5
+  xc <- runif(n, 0, 100)
+  y <- rexp(n)
+  shade <- as.integer(xc %/% 10) %% 2L
+  always <- y >= 2
+  keep <- MPSG:::.thin_keep(xc, y, shade, always, nx = 100L, ny = 50L)
+  expect_true(all(keep[always]))
+  rest <- !always
+  cell <- paste(floor((xc - min(xc)) / (diff(range(xc)) / 100)), floor(y / max(y) * 50), shade)
+  expect_false(anyDuplicated(cell[rest & keep]) > 0)
+  expect_setequal(cell[rest & keep], cell[rest])
+  expect_lt(sum(keep), n / 4)
+  # small data: every point is in its own cell, nothing is removed
+  p <- plot(f, thin = TRUE)
+  expect_identical(nrow(p$data), 2L * sum(f$m))
+  # MIC path: horizontal limits within the grid of lambda
+  p <- plot(f, type = "mic_path")
+  xl <- p$coordinates$limits$x
+  expect_length(xl, 2)
+  expect_true(xl[1] >= log(min(f$path$lambda)) - 1e-12 && xl[2] <= log(max(f$path$lambda)) + 1e-12)
+})

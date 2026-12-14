@@ -85,6 +85,12 @@ attendre ») et continuer.
 - Les journaux de calcul (`*.log`) ne sont pas versionnés.
 - Supprimer `MPSG_*.tar.gz` et `MPSG.Rcheck/` avant chaque `Rcmd build`.
 - Préserver les fins de ligne existantes (CRLF/LF) des fichiers modifiés.
+- Sous Git Bash, ne jamais utiliser `sed -i` sur un fichier aux fins de
+  ligne CRLF (il supprime les CR) ; passer par un script (Python ou R) qui
+  préserve les fins de ligne.
+- Sur le PC perso, lancer `R CMD check` avec `--no-manual` (installation
+  LaTeX incomplète) ; le manuel PDF est vérifié sur le PC pro ou par
+  l'intégration continue.
 
 ## Langue
 - Toute documentation publique est en anglais : README, vignettes, aide

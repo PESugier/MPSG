@@ -228,6 +228,10 @@ print.summary.mpsg_data <- function(x, ...) {
         cat("  - ", .regularized_message(wt, length(x$data$studies)), "\n", sep = "")
         next
       }
+      if (ty == "neglected") {
+        cat("  - ", .neglected_message(.neglected_table(x$data), .warn_neglected_of(x$data)), "\n", sep = "")
+        next
+      }
       cat("  - ", wt$message[1], if (length(lab) && ty != "removed") paste0(" [", .list_names(lab, 5), "]") else "", "\n",
           sep = "")
       if (ty == "removed" && nrow(wt) > 1) {

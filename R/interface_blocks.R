@@ -168,6 +168,59 @@
                      max_neglected = max_neg, per_study = per_study))
 }
 
+# Alert on large neglected correlations ---------------------------------------------------
+
+.warn_neglected_of <- function(data) {
+  v <- data$block_settings$warn_neglected
+  if (is.null(v)) 0.5 else v
+}
+
+# Groups whose artificial blocks neglect a correlation above warn_neglected
+# (maximum over the studies), by decreasing largest neglected correlation
+# (equal up to rounding: in the order of the groups)
+.neglected_table <- function(data) {
+  thr <- .warn_neglected_of(data)
+  rows <- lapply(seq_along(data$groups), function(g) {
+    cr <- .cut_record(data, g)
+    if (is.null(cr) || !(cr$max_neglected > thr)) return(NULL)
+    data.frame(group = data$groups[g], max_neglected = cr$max_neglected, stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  if (is.null(out)) return(data.frame(group = character(0), max_neglected = numeric(0), stringsAsFactors = FALSE))
+  out <- out[order(-signif(out$max_neglected, 10), match(out$group, data$groups)), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+.neglected_message <- function(tab, thr) {
+  sprintf(paste0("Artificial blocks neglect correlations above %s (warn_neglected) in %d group%s: %s. ",
+                 "Cutting highly correlated joint estimates can change the whole selection, not only that of ",
+                 "these groups."),
+          format(thr), nrow(tab), if (nrow(tab) > 1) "s" else "",
+          .list_names(sprintf("%s (%.3g)", tab$group, tab$max_neglected), 10))
+}
+
+# Rows of type "neglected" of the table of warnings, from the current blocks;
+# the alert counts as one warning
+.update_neglected <- function(data) {
+  w <- data$warnings
+  had <- any(w$type == "neglected")
+  w <- w[w$type != "neglected", , drop = FALSE]
+  tab <- .neglected_table(data)
+  if (nrow(tab)) {
+    w <- rbind(w, data.frame(group = tab$group, study = NA_character_, type = "neglected",
+                             message = sprintf(paste0("Artificial blocks neglect a correlation of %.3g, above %s ",
+                                                      "(warn_neglected): cutting highly correlated joint estimates ",
+                                                      "can change the whole selection."),
+                                               tab$max_neglected, format(.warn_neglected_of(data))),
+                             stringsAsFactors = FALSE))
+  }
+  rownames(w) <- NULL
+  data$warnings <- w
+  data$n_warnings <- as.integer(data$n_warnings - had + (nrow(tab) > 0))
+  data
+}
+
 # Checks of the options of the artificial blocks of mpsg_data()
 .check_block_options <- function(threshold, max_group_size, max_block_size) {
   if (!is.null(threshold) && (!is.numeric(threshold) || length(threshold) != 1 || is.na(threshold) ||

@@ -15,7 +15,8 @@ mpsg_data(
   blocks = c("none", "auto"),
   block_threshold = NULL,
   max_group_size = 300,
-  max_block_size = 200
+  max_block_size = 200,
+  warn_neglected = 0.5
 )
 }
 \arguments{
@@ -55,6 +56,14 @@ correlations between components (all at most \code{tau}) being set to zero
 \item{max_group_size, max_block_size}{With \code{blocks = "auto"}: size (number
 of variables) above which a group or block is split, and maximum size of
 the blocks of the split. Defaults 300 and 200.}
+
+\item{warn_neglected}{A number in \verb{[0, 1]} (default 0.5): a warning is
+given when the artificial blocks of a group (by \code{block_threshold},
+\code{blocks = "auto"} or \code{\link[=set_blocks]{set_blocks()}}) neglect a correlation larger than
+this value in absolute value (maximum over the studies). Cutting highly
+correlated joint estimates can change the whole selection, not only that
+of the groups cut. The default value is provisional and will be
+recalibrated by simulations.}
 }
 \value{
 An object of class \code{"mpsg_data"}. Use \code{print()}, \code{summary()},

@@ -29,7 +29,9 @@ selected by MPSG), \code{unstable} (see \code{\link[=unstable_groups]{unstable_g
 \code{print()} gives the model retained, the two layers of results and the
 stability of the selection of the groups in one line; \code{summary()} adds the
 table of the groups selected by MPSG, the stability of the group selection
-and the diagnostics of the computation.
+and the diagnostics of the computation. When artificial blocks of the data
+neglect correlations above \code{warn_neglected} (see \code{\link[=mpsg_data]{mpsg_data()}}), both add
+a line on this approximation and \code{summary()} names the groups concerned.
 }
 \details{
 The stability of the group selection (indicative, see \code{\link[=mpsg_fit]{mpsg_fit()}}) names

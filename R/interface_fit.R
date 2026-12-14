@@ -126,8 +126,16 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
     adhoc_table = data$adhoc, path = res$path, refined = res$refined,
     diagnostics = res$diagnostics, ncores = res$n_workers,
     timing = c(res$timing, elapsed = .v2_now() - t_start), control = control,
-    estimates = list(beta = data$beta, se = data$se, chr = data$chr, pos = data$pos, location = data$location)),
+    estimates = list(beta = data$beta, se = data$se, chr = data$chr, pos = data$pos, location = data$location),
+    approximation = .approximation_info(data)),
     class = "mpsg_fit")
+}
+
+# Artificial blocks of the data: largest neglected correlation and groups above warn_neglected
+.approximation_info <- function(data) {
+  cu <- .cut_summary(data)
+  list(n_groups_cut = nrow(cu), max_neglected = if (nrow(cu)) max(cu$max_neglected) else NA_real_,
+       warn_neglected = .warn_neglected_of(data), above = .neglected_table(data))
 }
 
 .cores_message <- function(data, ncores) {

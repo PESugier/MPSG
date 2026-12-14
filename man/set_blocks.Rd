@@ -48,7 +48,8 @@ each block. The share of correlation lost (sum, over the studies in mode
 ND, of the squared correlations between blocks, divided by the sum of all
 the squared correlations between different variables) and the largest
 neglected correlation (in absolute value, maximum over the studies) are
-recorded and shown by \code{\link[=group_info]{group_info()}}.
+recorded and shown by \code{\link[=group_info]{group_info()}}. A warning is given when this
+correlation exceeds \code{warn_neglected} (see \code{\link[=mpsg_data]{mpsg_data()}}).
 
 The statistics of the ad hoc filter are not changed: they are computed by
 \code{\link[=mpsg_data]{mpsg_data()}} on the data as given.

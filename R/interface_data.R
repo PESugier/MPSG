@@ -176,6 +176,13 @@
 #' @param max_group_size,max_block_size With `blocks = "auto"`: size (number
 #'   of variables) above which a group or block is split, and maximum size of
 #'   the blocks of the split. Defaults 300 and 200.
+#' @param warn_neglected A number in `[0, 1]` (default 0.5): a warning is
+#'   given when the artificial blocks of a group (by `block_threshold`,
+#'   `blocks = "auto"` or [set_blocks()]) neglect a correlation larger than
+#'   this value in absolute value (maximum over the studies). Cutting highly
+#'   correlated joint estimates can change the whole selection, not only that
+#'   of the groups cut. The default value is provisional and will be
+#'   recalibrated by simulations.
 #'
 #' @return An object of class `"mpsg_data"`. Use `print()`, `summary()`,
 #'   [study_info()] and [group_info()] to inspect it, [set_blocks()] to set
@@ -206,11 +213,12 @@
 #' @export
 mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "diag"),
                       estimates = c("joint", "marginal"), ld = NULL, blocks = c("none", "auto"),
-                      block_threshold = NULL, max_group_size = 300, max_block_size = 200) {
+                      block_threshold = NULL, max_group_size = 300, max_block_size = 200, warn_neglected = 0.5) {
   mode <- match.arg(mode)
   estimates <- match.arg(estimates)
   blocks <- match.arg(blocks)
   .check_block_options(block_threshold, max_group_size, max_block_size)
+  .check_warn_neglected(warn_neglected)
   if (!is.null(cov) && !is.null(cor)) {
     stop("Give either 'cov' (covariances) or 'cor' (correlations) between the estimates, not both.", call. = FALSE)
   }
@@ -293,7 +301,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
     beta = al$beta, se = al$se, chr = al$chr, pos = al$pos, location = loc, pairs = pairs, user_blocks = stats::setNames(vector("list", G), groups),
     rule_blocks = stats::setNames(vector("list", G), groups),
     block_settings = list(blocks = blocks, threshold = block_threshold, max_group_size = max_group_size,
-                          max_block_size = max_block_size),
+                          max_block_size = max_block_size, warn_neglected = warn_neglected),
     adhoc = adhoc, removed = al$removed, correlations = type,
     storage = .storage_of(src), mode = mode, estimates = estimates, ld = ld,
     warnings = w$table(), n_warnings = w$count()), class = "mpsg_data")
@@ -305,7 +313,17 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
     }
   }
   w$emit()
+  dat <- .update_neglected(dat)
+  neg <- .neglected_table(dat)
+  if (nrow(neg)) warning(.neglected_message(neg, warn_neglected), call. = FALSE)
   dat
+}
+
+.check_warn_neglected <- function(x) {
+  if (!is.numeric(x) || length(x) != 1 || is.na(x) || x < 0 || x > 1) {
+    stop("'warn_neglected' must be a number in [0, 1].", call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 # Partition of group g by the rules of the data (block_settings), applied
@@ -739,7 +757,8 @@ print.mpsg_lazy_cov <- function(x, ...) {
 #' ND, of the squared correlations between blocks, divided by the sum of all
 #' the squared correlations between different variables) and the largest
 #' neglected correlation (in absolute value, maximum over the studies) are
-#' recorded and shown by [group_info()].
+#' recorded and shown by [group_info()]. A warning is given when this
+#' correlation exceeds `warn_neglected` (see [mpsg_data()]).
 #'
 #' The statistics of the ad hoc filter are not changed: they are computed by
 #' [mpsg_data()] on the data as given.
@@ -789,7 +808,7 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
     rb <- data$rule_blocks[[g]]
     data$pairs[[g]] <- .apply_partition(data, g, rb$blocks, rb$rule)$pairs
     data$user_blocks[g] <- list(NULL)
-    return(data)
+    return(.neglected_warn(data, g))
   }
   if (!missing(threshold)) {
     .check_block_options(threshold, 1, 1)
@@ -822,6 +841,15 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
   ap <- .apply_partition(data, g, .order_partition(bl), rule)
   data$pairs[[g]] <- ap$pairs
   data$user_blocks[g] <- list(ap$record)
+  .neglected_warn(data, g)
+}
+
+# Updates the alert on large neglected correlations and warns if group g is concerned
+.neglected_warn <- function(data, g) {
+  data <- .update_neglected(data)
+  neg <- .neglected_table(data)
+  neg <- neg[neg$group == data$groups[g], , drop = FALSE]
+  if (nrow(neg)) warning(.neglected_message(neg, .warn_neglected_of(data)), call. = FALSE)
   data
 }
 

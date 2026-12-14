@@ -236,6 +236,12 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
   lines <- c(lines, if (k) sprintf("Group selection: %d group%s depend%s on the choice between near-equivalent models (see summary())",
                                    k, if (k > 1) "s" else "", if (k > 1) "" else "s")
                     else "Group selection: stable (no near-equivalent model changes it)")
+  ap <- x$approximation
+  if (!is.null(ap) && nrow(ap$above)) {
+    k <- nrow(ap$above)
+    lines <- c(lines, sprintf("Approximation: artificial blocks neglect correlations up to %.2g (%d group%s above %s; see summary() of the data)",
+                              ap$max_neglected, k, if (k > 1) "s" else "", format(ap$warn_neglected)))
+  }
   lines <- c(lines, sprintf("Computed on %d core%s in %s.", x$ncores, if (x$ncores > 1) "s" else "",
                             .fmt_time(x$timing[["elapsed"]])))
   lines
@@ -246,7 +252,9 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
 #' `print()` gives the model retained, the two layers of results and the
 #' stability of the selection of the groups in one line; `summary()` adds the
 #' table of the groups selected by MPSG, the stability of the group selection
-#' and the diagnostics of the computation.
+#' and the diagnostics of the computation. When artificial blocks of the data
+#' neglect correlations above `warn_neglected` (see [mpsg_data()]), both add
+#' a line on this approximation and `summary()` names the groups concerned.
 #'
 #' The stability of the group selection (indicative, see [mpsg_fit()]) names
 #' the groups whose status (selected or not) changes with a near-equivalent
@@ -293,7 +301,7 @@ summary.mpsg_fit <- function(object, ...) {
                     selected_variables = vapply(sel, function(g) sum(rowSums(object$coefficients[[g]] != 0) > 0), numeric(1)),
                     stringsAsFactors = FALSE)
   for (s in object$studies) {
-    tab[[paste0("Q_", s)]] <- a$Q[match(paste(sel, s), paste(a$group, a$study))]
+    tab[[paste0("Q_", s)]] <- a$Q[match(paste(sel, rep(s, length(sel))), paste(a$group, a$study))]
   }
   tab$threshold <- stats::qchisq(0.95, df = tab$m)
   if (object$adhoc) tab$kept <- sel %in% object$selected$adhoc
@@ -322,6 +330,13 @@ print.summary.mpsg_fit <- function(x, ...) {
   cat(.fit_lines(f), sep = "\n")
   cat(sprintf("\nData: %d studies (%s), %d groups, %d variables\n", length(f$studies), paste(f$studies, collapse = ", "),
               length(f$groups), sum(f$m)))
+  ap <- f$approximation
+  if (!is.null(ap) && nrow(ap$above)) {
+    cat(sprintf("  Artificial blocks: %d group%s cut; largest neglected correlation above %s (warn_neglected) in: %s\n",
+                ap$n_groups_cut, if (ap$n_groups_cut > 1) "s" else "", format(ap$warn_neglected),
+                .list_names(sprintf("%s (%.3g)", ap$above$group, ap$above$max_neglected), 10)))
+    cat("  Cutting highly correlated joint estimates can change the whole selection, not only that of these groups.\n")
+  }
   cat("\nGroups selected by MPSG:\n")
   tb <- x$groups
   if (nrow(tb)) {

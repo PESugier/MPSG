@@ -1,9 +1,23 @@
 # Summaries of the prepared data: print(), summary(), study_info(), group_info()
 
+# Artificial blocks of group g (set with set_blocks(), otherwise by the
+# options of mpsg_data()); NULL if the group is not cut
+.cut_record <- function(x, g) {
+  r <- x$user_blocks[[g]]
+  if (is.null(r)) r <- x$rule_blocks[[g]]
+  r
+}
+
 # Table with one row per (group, study) pair
 .pair_table <- function(x) {
   rows <- lapply(seq_along(x$groups), function(g) {
     p <- x$pairs[[g]]
+    cr <- .cut_record(x, g)
+    ps <- if (is.null(cr)) NULL else cr$per_study
+    per <- function(col) {
+      if (is.null(ps)) return(rep(NA_real_, length(x$studies)))
+      ps[[col]][match(x$studies, ps$study)]
+    }
     nb <- vapply(p, function(r) if (r$mode == "D") NA_integer_ else if (is.null(r$blocks)) 1L else length(r$blocks),
                  integer(1))
     lb <- vapply(p, function(r) if (r$mode == "D") NA_integer_ else if (is.null(r$blocks)) as.integer(x$m[g])
@@ -11,6 +25,9 @@
     data.frame(group = x$groups[g], study = x$studies, m = as.integer(x$m[g]),
                mode = vapply(p, `[[`, character(1), "mode"), n_blocks = nb, largest_block = lb,
                user_blocks = !is.null(x$user_blocks[[g]]),
+               cut = if (is.null(cr)) "none" else cr$rule,
+               cut_blocks = if (is.null(cr)) NA_integer_ else length(cr$blocks),
+               lost_share = per("lost_share"), max_neglected = per("max_neglected"),
                regularized = vapply(p, function(r) r$mode == "ND" && r$lazy$ridge, logical(1)),
                stringsAsFactors = FALSE)
   })
@@ -62,7 +79,13 @@
 #' last positions of the group, only if they were given), `mode` (`"ND"` or
 #' `"D"`), `n_blocks` and
 #' `largest_block` (blocks used in the computation, mode ND only),
-#' `user_blocks` (blocks set with [set_blocks()]), `regularized` (1% of the
+#' `user_blocks` (blocks set with [set_blocks()]), `cut` (rule of the
+#' artificial blocks of the group: `"none"`, `"threshold 0.05"`,
+#' `"automatic split"`, both, or `"set by the user"`; see the section
+#' *Artificial blocks* of [mpsg_data()]), `cut_blocks` (number of artificial
+#' blocks, common to the studies), `lost_share` and `max_neglected` (share of
+#' correlation lost and largest neglected correlation in the study, for the
+#' groups cut), `regularized` (1% of the
 #' diagonal added to the covariance), `Q`, `threshold`, `p_value` and `pass`
 #' (ad hoc filter, see [mpsg_data()]) and `warnings` (types of the warnings
 #' concerning the pair).
@@ -102,8 +125,11 @@ print.mpsg_data <- function(x, ...) {
       if (x$storage %in% c("memory", "files", "memory and files") && x$mode != "diag") paste0(", ", x$storage) else "",
       "\n", sep = "")
   cat("Pairs (group, study): ", .fmt_counts(.mode_counts(tb)), "\n", sep = "")
-  nu <- sum(!vapply(x$user_blocks, is.null, logical(1)))
-  if (nu) cat("Groups with blocks set by the user: ", nu, "\n", sep = "")
+  nr <- .n_cut(x)
+  if (nr[["rules"]]) {
+    cat("Groups cut into artificial blocks (", .rule_label(x), "): ", nr[["rules"]], "\n", sep = "")
+  }
+  if (nr[["user"]]) cat("Groups with blocks set by the user: ", nr[["user"]], "\n", sep = "")
   if (nrow(x$removed)) cat("Variables removed (not present in all the studies): ", nrow(x$removed), "\n", sep = "")
   cat("Warnings: ", x$n_warnings, if (x$n_warnings) " (see summary())" else "", "\n", sep = "")
   invisible(x)
@@ -128,11 +154,47 @@ summary.mpsg_data <- function(object, ...) {
   groups <- c("ND in every study" = sum(modes == "ND in every study"), "mixed (ND and D)" = sum(modes == "mixed"),
               "D in every study" = sum(modes == "D in every study"),
               "with several blocks in at least one study" = sum(several),
+              "cut into artificial blocks" = nrow(.cut_summary(object)),
               "with blocks set by the user" = sum(!vapply(object$user_blocks, is.null, logical(1))))
   sizes <- object$m
   structure(list(data = object, table = tb, by_study = by_study, groups = groups,
-                 sizes = c(min = min(sizes), median = stats::median(sizes), max = max(sizes))),
+                 sizes = c(min = min(sizes), median = stats::median(sizes), max = max(sizes)),
+                 cuts = .cut_summary(object)),
             class = "summary.mpsg_data")
+}
+
+# Number of groups cut by the options of mpsg_data() (and not by set_blocks())
+# and by set_blocks()
+.n_cut <- function(x) {
+  u <- !vapply(x$user_blocks, is.null, logical(1))
+  r <- if (is.null(x$rule_blocks)) rep(FALSE, length(u)) else !vapply(x$rule_blocks, is.null, logical(1))
+  c(rules = sum(r & !u), user = sum(u))
+}
+
+.rule_label <- function(x) {
+  bs <- x$block_settings
+  paste(c(if (!is.null(bs$threshold)) paste0("threshold ", format(bs$threshold)),
+          if (identical(bs$blocks, "auto")) sprintf("automatic split above %s variables, blocks of at most %s",
+                                                    format(bs$max_group_size), format(bs$max_block_size))),
+        collapse = ", then ")
+}
+
+# Groups cut into artificial blocks: one row per group
+.cut_summary <- function(x) {
+  rows <- lapply(seq_along(x$groups), function(g) {
+    cr <- .cut_record(x, g)
+    if (is.null(cr)) return(NULL)
+    data.frame(group = x$groups[g], m = as.integer(x$m[[g]]), rule = cr$rule, n_blocks = length(cr$blocks),
+               largest_block = max(lengths(cr$blocks)), lost_share = cr$lost_share, max_neglected = cr$max_neglected,
+               stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  if (is.null(out)) {
+    out <- data.frame(group = character(0), m = integer(0), rule = character(0), n_blocks = integer(0),
+                      largest_block = integer(0), lost_share = numeric(0), max_neglected = numeric(0),
+                      stringsAsFactors = FALSE)
+  }
+  out
 }
 
 #' @rdname mpsg_data-summaries
@@ -143,10 +205,18 @@ print.summary.mpsg_data <- function(x, ...) {
               x$sizes[["max"]]))
   cat("\nBy study:\n")
   print(x$by_study, row.names = FALSE)
-  cat("(ND_blocks: groups computed in several exact or user-defined blocks; D_incomplete: groups in mode D\n",
+  cat("(ND_blocks: groups computed in several blocks, exact or artificial; D_incomplete: groups in mode D\n",
       " because of missing or unusable correlations)\n", sep = "")
   cat("\nGroups:\n")
   for (k in names(x$groups)) cat(sprintf("  %-42s %d\n", k, x$groups[[k]]))
+  cu <- x$cuts
+  if (nrow(cu)) {
+    k <- which.max(cu$max_neglected)
+    cat(sprintf("\nArtificial blocks (approximation): %d group%s cut, into %d blocks in all (largest: %d variables)\n",
+                nrow(cu), if (nrow(cu) > 1) "s" else "", sum(cu$n_blocks), max(cu$largest_block)))
+    cat(sprintf("  Largest neglected correlation: %.3g (group %s); share of correlation lost: median %.2f%%, max %.2f%%\n",
+                cu$max_neglected[k], cu$group[k], 100 * stats::median(cu$lost_share), 100 * max(cu$lost_share)))
+  }
   w <- x$data$warnings
   if (nrow(w)) {
     cat("\nWarnings:\n")
@@ -182,9 +252,9 @@ as.data.frame.summary.mpsg_data <- function(x, row.names = NULL, optional = FALS
 #' the groups whose covariance was regularized and the other warnings.
 #' `group_info()` gives, for one group, its variables, its mode in each study,
 #' the blocks used in the computation (first and last variable, in the order
-#' of the group, and size), the blocks set by the user with [set_blocks()]
-#' (with the share of correlation lost and the largest neglected
-#' correlation), the statistics of the ad hoc filter and the warnings.
+#' of the group, and size), the artificial blocks (by a threshold, the
+#' automatic split or [set_blocks()], see [mpsg_data()]), with the share of
+#' correlation lost and the largest neglected correlation, the statistics of the ad hoc filter and the warnings.
 #'
 #' @param data An object of class `"mpsg_data"` (see [mpsg_data()]).
 #' @param study Name of a study.
@@ -261,7 +331,7 @@ group_info <- function(data, group) {
          blocks = if (r$mode == "ND") blk(r$blocks) else NULL,
          exact_blocks = if (r$mode == "ND") length(r$exact_blocks) else NA)
   })
-  ub <- data$user_blocks[[g]]
+  ub <- .cut_record(data, g)
   w <- data$warnings[!is.na(data$warnings$group) & data$warnings$group == data$groups[g] &
                        data$warnings$type != "regularized", ]
   loc <- if (is.null(data$chr)) NULL else data$location[g, c("chr", "start", "end")]
@@ -298,10 +368,11 @@ print.mpsg_group_info <- function(x, ...) {
   }
   if (!is.null(x$user_blocks)) {
     ub <- x$user_blocks
-    cat(sprintf("Blocks set by the user (common to all the studies): %d; share of correlation lost: %.2f%%; ",
-                nrow(ub$table), 100 * ub$lost_share),
+    cat(sprintf("Artificial blocks (%s; common to all the studies): %d; share of correlation lost: %.2f%%; ",
+                ub$rule, nrow(ub$table), 100 * ub$lost_share),
         sprintf("largest neglected correlation: %.3g\n", ub$max_neglected), sep = "")
     print(utils::head(ub$table, 20), row.names = FALSE)
+    if (nrow(ub$table) > 20) cat("  ...", nrow(ub$table) - 20, "more blocks\n")
   }
   cat("Ad hoc filter (data as given):\n")
   a <- x$adhoc

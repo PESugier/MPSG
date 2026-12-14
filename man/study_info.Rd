@@ -36,9 +36,9 @@ by mode, the groups in mode D because of missing or unusable correlations,
 the groups whose covariance was regularized and the other warnings.
 \code{group_info()} gives, for one group, its variables, its mode in each study,
 the blocks used in the computation (first and last variable, in the order
-of the group, and size), the blocks set by the user with \code{\link[=set_blocks]{set_blocks()}}
-(with the share of correlation lost and the largest neglected
-correlation), the statistics of the ad hoc filter and the warnings.
+of the group, and size), the artificial blocks (by a threshold, the
+automatic split or \code{\link[=set_blocks]{set_blocks()}}, see \code{\link[=mpsg_data]{mpsg_data()}}), with the share of
+correlation lost and the largest neglected correlation, the statistics of the ad hoc filter and the warnings.
 }
 \examples{
 sumstats <- data.frame(variable = rep(c("v1", "v2", "v3"), 2), group = "A",

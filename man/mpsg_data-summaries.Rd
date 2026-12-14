@@ -40,7 +40,13 @@ variables of the group), \code{chr}, \code{start} and \code{end} (chromosome and
 last positions of the group, only if they were given), \code{mode} (\code{"ND"} or
 \code{"D"}), \code{n_blocks} and
 \code{largest_block} (blocks used in the computation, mode ND only),
-\code{user_blocks} (blocks set with \code{\link[=set_blocks]{set_blocks()}}), \code{regularized} (1\% of the
+\code{user_blocks} (blocks set with \code{\link[=set_blocks]{set_blocks()}}), \code{cut} (rule of the
+artificial blocks of the group: \code{"none"}, \code{"threshold 0.05"},
+\code{"automatic split"}, both, or \code{"set by the user"}; see the section
+\emph{Artificial blocks} of \code{\link[=mpsg_data]{mpsg_data()}}), \code{cut_blocks} (number of artificial
+blocks, common to the studies), \code{lost_share} and \code{max_neglected} (share of
+correlation lost and largest neglected correlation in the study, for the
+groups cut), \code{regularized} (1\% of the
 diagonal added to the covariance), \code{Q}, \code{threshold}, \code{p_value} and \code{pass}
 (ad hoc filter, see \code{\link[=mpsg_data]{mpsg_data()}}) and \code{warnings} (types of the warnings
 concerning the pair).

@@ -4,7 +4,7 @@
 \alias{set_blocks}
 \title{Set the blocks of a group yourself}
 \usage{
-set_blocks(data, group, blocks, cut_after)
+set_blocks(data, group, blocks, cut_after, threshold)
 }
 \arguments{
 \item{data}{An object of class \code{"mpsg_data"} (see \code{\link[=mpsg_data]{mpsg_data()}}).}
@@ -13,12 +13,17 @@ set_blocks(data, group, blocks, cut_after)
 
 \item{blocks}{List of blocks, each a vector of positions of variables in the
 group (in the order shown by \code{\link[=group_info]{group_info()}}) or of names of variables.
-\code{NULL} cancels the blocks set by the user (the exact blocks are used
-again).}
+\code{NULL} cancels the blocks set with \code{set_blocks()} (the blocks given by
+the options of \code{\link[=mpsg_data]{mpsg_data()}}, or the exact blocks, are used again).}
 
 \item{cut_after}{Instead of \code{blocks}: names (or positions) of the variables
 after which the group is cut, in the order of the variables of the
 group. The blocks are then contiguous.}
+
+\item{threshold}{Instead of \code{blocks}: a number \code{tau} in \verb{[0, 1)}; the
+blocks are the connected components of the graph "absolute correlation
+above \code{tau} in at least one study" (see the section \emph{Artificial blocks}
+of \code{\link[=mpsg_data]{mpsg_data()}}).}
 }
 \value{
 The object \code{data}, modified.
@@ -30,13 +35,19 @@ the computation of a large group faster and lighter, at the price of an
 approximation. The blocks are the same in all the studies.
 }
 \details{
-The blocks must form a partition of the variables of the group (each
-variable in exactly one block); they need not be contiguous. After the
-cut, exact blocks (sets of variables without any correlation between them)
-are detected again within each block. The share of correlation lost (sum,
-over the studies in mode ND, of the squared correlations between blocks,
-divided by the sum of all the squared correlations between different
-variables) and the largest neglected correlation (in absolute value) are
+The blocks are given either explicitly (\code{blocks}, or \code{cut_after} for
+contiguous blocks), or by a threshold on the correlations for this group
+(\code{threshold}, as \code{block_threshold} in \code{\link[=mpsg_data]{mpsg_data()}}, followed by the
+automatic split if \code{\link[=mpsg_data]{mpsg_data()}} was called with \code{blocks = "auto"}). They
+replace, for this group, the blocks given by the options of
+\code{\link[=mpsg_data]{mpsg_data()}}; \code{blocks = NULL} comes back to these. Given blocks must form
+a partition of the variables of the group (each variable in exactly one
+block); they need not be contiguous. After the cut, exact blocks (sets of
+variables without any correlation between them) are detected again within
+each block. The share of correlation lost (sum, over the studies in mode
+ND, of the squared correlations between blocks, divided by the sum of all
+the squared correlations between different variables) and the largest
+neglected correlation (in absolute value, maximum over the studies) are
 recorded and shown by \code{\link[=group_info]{group_info()}}.
 
 The statistics of the ad hoc filter are not changed: they are computed by
@@ -54,7 +65,8 @@ dat <- mpsg_data(sumstats, n = c(1000, 1000), cor = list(S1 = list(A = R), S2 = 
 dat <- set_blocks(dat, "A", cut_after = "v3")
 group_info(dat, "A")
 dat <- set_blocks(dat, "A", blocks = list(1:2, 3:6))
-dat <- set_blocks(dat, "A", blocks = NULL)   # back to the exact blocks
+dat <- set_blocks(dat, "A", threshold = 0.2)
+dat <- set_blocks(dat, "A", blocks = NULL)   # back to the blocks of mpsg_data()
 }
 \seealso{
 \code{\link[=mpsg_data]{mpsg_data()}}, \code{\link[=group_info]{group_info()}}.

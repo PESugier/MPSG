@@ -221,7 +221,7 @@ test_that("set_blocks: blocks, cut_after, cancellation, invalid partitions; the 
   expect_equal(ub$lost_share, sum(R[between]^2) / sum(R^2), tolerance = 1e-12)
   expect_equal(ub$max_neglected, 0.5, tolerance = 1e-12)
   expect_identical(d1$adhoc, d$adhoc)
-  expect_output(print(group_info(d1, "G2")), "Blocks set by the user")
+  expect_output(print(group_info(d1, "G2")), "Artificial blocks \\(set by the user; common to all the studies\\)")
   d0 <- set_blocks(d1, "G2", blocks = NULL)
   expect_identical(d0$pairs, d$pairs)
   expect_null(d0$user_blocks$G2)

@@ -88,8 +88,52 @@
 #' detected, study by study, and the computation is done block by block: the
 #' result is the same as with the whole matrix, with less computation and
 #' memory. Only exact zeros count; no correlation is set to zero unless
-#' requested with [set_blocks()]. Exact blocks need not be contiguous and may
-#' differ between studies.
+#' requested (see the section *Artificial blocks*). Exact blocks need not be
+#' contiguous and may differ between studies.
+#'
+#' @section Artificial blocks (approximation):
+#' To make the computation of large groups faster and lighter, the variables
+#' of a group can be split into blocks whose correlations with each other are
+#' set to zero. Unlike exact blocks, this is an **approximation**: the
+#' correlations between blocks are ignored. Nothing is done by default
+#' (`blocks = "none"`, `block_threshold = NULL`). Artificial blocks are always
+#' the same in all the studies; they are made on the variables of the group in
+#' their order (by position if `chr` and `pos` are given, otherwise in the
+#' order of the data), by the following rules, in this order:
+#' 1. **Threshold** (`block_threshold = tau`): two variables are linked if the
+#'    absolute value of the correlation between their estimates exceeds `tau`
+#'    in at least one study; the blocks are the connected components of this
+#'    graph (they need not be contiguous). Only correlations between different
+#'    blocks are set to zero, so the largest neglected correlation is at most
+#'    `tau`; within a block nothing is changed. A threshold that separates
+#'    nothing leaves the group unchanged.
+#' 2. **Automatic split** (`blocks = "auto"`): every block (or group) still
+#'    larger than `max_group_size` variables is split into the smallest
+#'    possible number of blocks of at most `max_block_size` variables,
+#'    `K = ceiling(size / max_block_size)`, by successive cuts of the sequence
+#'    of its variables (in the order of the group). Only the cuts that still
+#'    allow `K` blocks of at most `max_block_size` variables are allowed; among
+#'    them, the cut with the smallest largest neglected correlation (absolute
+#'    value of the correlation between a variable on each side, maximum over
+#'    the studies) is chosen; ties are broken by the smallest sum, over the
+#'    studies, of the squared correlations across the cut, then by the cut
+#'    closest to the middle. The pieces still larger than `max_block_size` are
+#'    cut again in the same way. A group of exactly `max_group_size` variables
+#'    is not cut.
+#' 3. **Blocks set with [set_blocks()]** for a group replace the blocks given
+#'    by these rules for this group.
+#'
+#' The correlations are those of the estimates, taken from the matrices given
+#' (`cov` or `cor`), before any regularization. After the cut, the exact blocks
+#' of the modified matrices are detected in each study, so the blocks used in
+#' the computation may be finer than the artificial ones. For every group cut,
+#' the number and sizes of the blocks, the share of correlation lost (sum,
+#' over the studies in mode ND, of the squared correlations set to zero,
+#' divided by the sum of all the squared correlations between different
+#' variables) and the largest neglected correlation (absolute value, maximum
+#' over the studies) are recorded: see [group_info()] and
+#' [summary()][summary.mpsg_data]. The statistics of the ad hoc filter are
+#' computed on the data as given and do not depend on the blocks.
 #'
 #' @section Ad hoc filter:
 #' The statistics of the ad hoc post-selection filter of Sugier et al. (2025)
@@ -120,6 +164,18 @@
 #' @param ld Optional correlations between the variables from a reference
 #'   panel. Accepted and stored, but not used in this version (a warning is
 #'   given).
+#' @param blocks `"none"` (default): no automatic split; `"auto"`: groups (or
+#'   blocks) larger than `max_group_size` variables are split into blocks of
+#'   at most `max_block_size` variables (an approximation, see the section
+#'   *Artificial blocks*).
+#' @param block_threshold `NULL` (default) or a number `tau` in `[0, 1)`: the
+#'   variables of each group are split into the connected components of the
+#'   graph "absolute correlation above `tau` in at least one study", the
+#'   correlations between components (all at most `tau`) being set to zero
+#'   (an approximation, see the section *Artificial blocks*).
+#' @param max_group_size,max_block_size With `blocks = "auto"`: size (number
+#'   of variables) above which a group or block is split, and maximum size of
+#'   the blocks of the split. Defaults 300 and 200.
 #'
 #' @return An object of class `"mpsg_data"`. Use `print()`, `summary()`,
 #'   [study_info()] and [group_info()] to inspect it, [set_blocks()] to set
@@ -149,9 +205,12 @@
 #' group_info(dat, "A")
 #' @export
 mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "diag"),
-                      estimates = c("joint", "marginal"), ld = NULL) {
+                      estimates = c("joint", "marginal"), ld = NULL, blocks = c("none", "auto"),
+                      block_threshold = NULL, max_group_size = 300, max_block_size = 200) {
   mode <- match.arg(mode)
   estimates <- match.arg(estimates)
+  blocks <- match.arg(blocks)
+  .check_block_options(block_threshold, max_group_size, max_block_size)
   if (!is.null(cov) && !is.null(cor)) {
     stop("Give either 'cov' (covariances) or 'cor' (correlations) between the estimates, not both.", call. = FALSE)
   }
@@ -232,11 +291,33 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   dat <- structure(list(
     studies = studies, n = n, groups = groups, variables = al$variables, m = lengths(al$variables),
     beta = al$beta, se = al$se, chr = al$chr, pos = al$pos, location = loc, pairs = pairs, user_blocks = stats::setNames(vector("list", G), groups),
+    rule_blocks = stats::setNames(vector("list", G), groups),
+    block_settings = list(blocks = blocks, threshold = block_threshold, max_group_size = max_group_size,
+                          max_block_size = max_block_size),
     adhoc = adhoc, removed = al$removed, correlations = type,
     storage = .storage_of(src), mode = mode, estimates = estimates, ld = ld,
     warnings = w$table(), n_warnings = w$count()), class = "mpsg_data")
+
+  # 4. artificial blocks (threshold, automatic split), common to the studies
+  if (blocks == "auto" || !is.null(block_threshold)) {
+    for (g in seq_len(G)) {
+      dat <- .set_rule_blocks(dat, g)
+    }
+  }
   w$emit()
   dat
+}
+
+# Partition of group g by the rules of the data (block_settings), applied
+.set_rule_blocks <- function(data, g, threshold = data$block_settings$threshold) {
+  bs <- data$block_settings
+  if (is.null(threshold) && (bs$blocks != "auto" || data$m[[g]] <= bs$max_group_size)) return(data)
+  pt <- .rule_partition(data, g, threshold, bs$blocks == "auto", bs$max_group_size, bs$max_block_size)
+  if (is.null(pt)) return(data)
+  ap <- .apply_partition(data, g, pt$blocks, pt$rule)
+  data$pairs[[g]] <- ap$pairs
+  data$rule_blocks[g] <- list(ap$record)
+  data
 }
 
 
@@ -645,13 +726,19 @@ print.mpsg_lazy_cov <- function(x, ...) {
 #' the computation of a large group faster and lighter, at the price of an
 #' approximation. The blocks are the same in all the studies.
 #'
-#' The blocks must form a partition of the variables of the group (each
-#' variable in exactly one block); they need not be contiguous. After the
-#' cut, exact blocks (sets of variables without any correlation between them)
-#' are detected again within each block. The share of correlation lost (sum,
-#' over the studies in mode ND, of the squared correlations between blocks,
-#' divided by the sum of all the squared correlations between different
-#' variables) and the largest neglected correlation (in absolute value) are
+#' The blocks are given either explicitly (`blocks`, or `cut_after` for
+#' contiguous blocks), or by a threshold on the correlations for this group
+#' (`threshold`, as `block_threshold` in [mpsg_data()], followed by the
+#' automatic split if [mpsg_data()] was called with `blocks = "auto"`). They
+#' replace, for this group, the blocks given by the options of
+#' [mpsg_data()]; `blocks = NULL` comes back to these. Given blocks must form
+#' a partition of the variables of the group (each variable in exactly one
+#' block); they need not be contiguous. After the cut, exact blocks (sets of
+#' variables without any correlation between them) are detected again within
+#' each block. The share of correlation lost (sum, over the studies in mode
+#' ND, of the squared correlations between blocks, divided by the sum of all
+#' the squared correlations between different variables) and the largest
+#' neglected correlation (in absolute value, maximum over the studies) are
 #' recorded and shown by [group_info()].
 #'
 #' The statistics of the ad hoc filter are not changed: they are computed by
@@ -661,11 +748,15 @@ print.mpsg_lazy_cov <- function(x, ...) {
 #' @param group Name of the group.
 #' @param blocks List of blocks, each a vector of positions of variables in the
 #'   group (in the order shown by [group_info()]) or of names of variables.
-#'   `NULL` cancels the blocks set by the user (the exact blocks are used
-#'   again).
+#'   `NULL` cancels the blocks set with `set_blocks()` (the blocks given by
+#'   the options of [mpsg_data()], or the exact blocks, are used again).
 #' @param cut_after Instead of `blocks`: names (or positions) of the variables
 #'   after which the group is cut, in the order of the variables of the
 #'   group. The blocks are then contiguous.
+#' @param threshold Instead of `blocks`: a number `tau` in `[0, 1)`; the
+#'   blocks are the connected components of the graph "absolute correlation
+#'   above `tau` in at least one study" (see the section *Artificial blocks*
+#'   of [mpsg_data()]).
 #'
 #' @return The object `data`, modified.
 #'
@@ -683,28 +774,36 @@ print.mpsg_lazy_cov <- function(x, ...) {
 #' dat <- set_blocks(dat, "A", cut_after = "v3")
 #' group_info(dat, "A")
 #' dat <- set_blocks(dat, "A", blocks = list(1:2, 3:6))
-#' dat <- set_blocks(dat, "A", blocks = NULL)   # back to the exact blocks
+#' dat <- set_blocks(dat, "A", threshold = 0.2)
+#' dat <- set_blocks(dat, "A", blocks = NULL)   # back to the blocks of mpsg_data()
 #' @export
-set_blocks <- function(data, group, blocks, cut_after) {
+set_blocks <- function(data, group, blocks, cut_after, threshold) {
   if (!inherits(data, "mpsg_data")) stop("'data' must be an object created by mpsg_data().", call. = FALSE)
   g <- .which_group(data, group)
   vars <- data$variables[[g]]
   m <- length(vars)
-  if (missing(blocks) == missing(cut_after)) {
-    stop("Give either 'blocks' or 'cut_after'.", call. = FALSE)
+  if (missing(blocks) + missing(cut_after) + missing(threshold) != 2) {
+    stop("Give either 'blocks', 'cut_after' or 'threshold'.", call. = FALSE)
   }
-  pairs <- data$pairs[[g]]
   if (!missing(blocks) && is.null(blocks)) {
-    for (s in seq_along(pairs)) if (pairs[[s]]$mode == "ND") pairs[[s]]["blocks"] <- list(pairs[[s]]$exact_blocks)
-    data$pairs[[g]] <- pairs
+    rb <- data$rule_blocks[[g]]
+    data$pairs[[g]] <- .apply_partition(data, g, rb$blocks, rb$rule)$pairs
     data$user_blocks[g] <- list(NULL)
     return(data)
   }
-  if (!missing(cut_after)) {
+  if (!missing(threshold)) {
+    .check_block_options(threshold, 1, 1)
+    if (is.null(threshold)) stop("'threshold' must be a number in [0, 1).", call. = FALSE)
+    bs <- data$block_settings
+    pt <- .rule_partition(data, g, threshold, identical(bs$blocks, "auto"), bs$max_group_size, bs$max_block_size)
+    bl <- if (is.null(pt)) list(seq_len(m)) else pt$blocks
+    rule <- if (is.null(pt)) paste0("threshold ", format(threshold)) else pt$rule
+  } else if (!missing(cut_after)) {
     cuts <- .to_positions(cut_after, vars, "cut_after")
     if (any(cuts >= m)) stop("'cut_after': the group cannot be cut after its last variable.", call. = FALSE)
     cuts <- sort(unique(cuts))
     bl <- unname(split(seq_len(m), findInterval(seq_len(m), cuts + 1L)))
+    rule <- "set by the user"
   } else {
     if (!is.list(blocks) || !length(blocks)) stop("'blocks' must be a list of vectors (or NULL).", call. = FALSE)
     bl <- lapply(blocks, .to_positions, vars = vars, arg = "blocks")
@@ -718,40 +817,11 @@ set_blocks <- function(data, group, blocks, cut_after) {
            if (length(miss)) paste0(" In no block: ", paste(utils::head(vars[miss], 10), collapse = ", "),
                                     if (length(miss) > 10) ", ...", "."), call. = FALSE)
     }
+    rule <- "set by the user"
   }
-  bl <- lapply(bl, sort)
-  bl <- bl[order(vapply(bl, `[`, integer(1), 1))]
-  lab <- integer(m)
-  for (k in seq_along(bl)) lab[bl[[k]]] <- k
-  between <- outer(lab, lab, "!=")
-  lost <- total <- numeric(0)
-  max_neg <- 0
-  per_study <- data.frame(study = character(0), lost_share = numeric(0), max_neglected = numeric(0),
-                          stringsAsFactors = FALSE)
-  for (s in seq_along(pairs)) {
-    if (pairs[[s]]$mode != "ND") next
-    V <- .pair_cov(pairs[[s]])
-    # correlations of the covariance as given (without the regularization)
-    given <- pairs[[s]]
-    given$lazy$ridge <- FALSE
-    V0 <- .pair_cov(given)
-    d <- diag(V0)
-    R <- V0 / sqrt(outer(d, d))
-    diag(R) <- 0
-    tot <- sum(R^2)
-    lo <- sum(R[between]^2)
-    mx <- if (any(between)) max(abs(R[between])) else 0
-    per_study <- rbind(per_study, data.frame(study = data$studies[s], lost_share = if (tot > 0) lo / tot else 0,
-                                             max_neglected = mx, stringsAsFactors = FALSE))
-    lost <- c(lost, lo)
-    total <- c(total, tot)
-    max_neg <- max(max_neg, mx)
-    V[between] <- 0
-    pairs[[s]]["blocks"] <- list(.components(V))
-  }
-  data$pairs[[g]] <- pairs
-  data$user_blocks[[g]] <- list(blocks = bl, lost_share = if (sum(total) > 0) sum(lost) / sum(total) else 0,
-                                max_neglected = max_neg, per_study = per_study)
+  ap <- .apply_partition(data, g, .order_partition(bl), rule)
+  data$pairs[[g]] <- ap$pairs
+  data$user_blocks[g] <- list(ap$record)
   data
 }
 

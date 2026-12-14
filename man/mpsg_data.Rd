@@ -11,7 +11,11 @@ mpsg_data(
   cor = NULL,
   mode = c("auto", "diag"),
   estimates = c("joint", "marginal"),
-  ld = NULL
+  ld = NULL,
+  blocks = c("none", "auto"),
+  block_threshold = NULL,
+  max_group_size = 300,
+  max_block_size = 200
 )
 }
 \arguments{
@@ -36,6 +40,21 @@ model), a warning is given, as the method then estimates another target.}
 \item{ld}{Optional correlations between the variables from a reference
 panel. Accepted and stored, but not used in this version (a warning is
 given).}
+
+\item{blocks}{\code{"none"} (default): no automatic split; \code{"auto"}: groups (or
+blocks) larger than \code{max_group_size} variables are split into blocks of
+at most \code{max_block_size} variables (an approximation, see the section
+\emph{Artificial blocks}).}
+
+\item{block_threshold}{\code{NULL} (default) or a number \code{tau} in \verb{[0, 1)}: the
+variables of each group are split into the connected components of the
+graph "absolute correlation above \code{tau} in at least one study", the
+correlations between components (all at most \code{tau}) being set to zero
+(an approximation, see the section \emph{Artificial blocks}).}
+
+\item{max_group_size, max_block_size}{With \code{blocks = "auto"}: size (number
+of variables) above which a group or block is split, and maximum size of
+the blocks of the split. Defaults 300 and 200.}
 }
 \value{
 An object of class \code{"mpsg_data"}. Use \code{print()}, \code{summary()},
@@ -136,8 +155,56 @@ blocks (connected components of the non-zero correlations) are always
 detected, study by study, and the computation is done block by block: the
 result is the same as with the whole matrix, with less computation and
 memory. Only exact zeros count; no correlation is set to zero unless
-requested with \code{\link[=set_blocks]{set_blocks()}}. Exact blocks need not be contiguous and may
-differ between studies.
+requested (see the section \emph{Artificial blocks}). Exact blocks need not be
+contiguous and may differ between studies.
+}
+
+\section{Artificial blocks (approximation)}{
+
+To make the computation of large groups faster and lighter, the variables
+of a group can be split into blocks whose correlations with each other are
+set to zero. Unlike exact blocks, this is an \strong{approximation}: the
+correlations between blocks are ignored. Nothing is done by default
+(\code{blocks = "none"}, \code{block_threshold = NULL}). Artificial blocks are always
+the same in all the studies; they are made on the variables of the group in
+their order (by position if \code{chr} and \code{pos} are given, otherwise in the
+order of the data), by the following rules, in this order:
+\enumerate{
+\item \strong{Threshold} (\code{block_threshold = tau}): two variables are linked if the
+absolute value of the correlation between their estimates exceeds \code{tau}
+in at least one study; the blocks are the connected components of this
+graph (they need not be contiguous). Only correlations between different
+blocks are set to zero, so the largest neglected correlation is at most
+\code{tau}; within a block nothing is changed. A threshold that separates
+nothing leaves the group unchanged.
+\item \strong{Automatic split} (\code{blocks = "auto"}): every block (or group) still
+larger than \code{max_group_size} variables is split into the smallest
+possible number of blocks of at most \code{max_block_size} variables,
+\code{K = ceiling(size / max_block_size)}, by successive cuts of the sequence
+of its variables (in the order of the group). Only the cuts that still
+allow \code{K} blocks of at most \code{max_block_size} variables are allowed; among
+them, the cut with the smallest largest neglected correlation (absolute
+value of the correlation between a variable on each side, maximum over
+the studies) is chosen; ties are broken by the smallest sum, over the
+studies, of the squared correlations across the cut, then by the cut
+closest to the middle. The pieces still larger than \code{max_block_size} are
+cut again in the same way. A group of exactly \code{max_group_size} variables
+is not cut.
+\item \strong{Blocks set with \code{\link[=set_blocks]{set_blocks()}}} for a group replace the blocks given
+by these rules for this group.
+}
+
+The correlations are those of the estimates, taken from the matrices given
+(\code{cov} or \code{cor}), before any regularization. After the cut, the exact blocks
+of the modified matrices are detected in each study, so the blocks used in
+the computation may be finer than the artificial ones. For every group cut,
+the number and sizes of the blocks, the share of correlation lost (sum,
+over the studies in mode ND, of the squared correlations set to zero,
+divided by the sum of all the squared correlations between different
+variables) and the largest neglected correlation (absolute value, maximum
+over the studies) are recorded: see \code{\link[=group_info]{group_info()}} and
+\link[=summary.mpsg_data]{summary()}. The statistics of the ad hoc filter are
+computed on the data as given and do not depend on the blocks.
 }
 
 \section{Ad hoc filter}{

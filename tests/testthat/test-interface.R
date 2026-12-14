@@ -282,7 +282,6 @@ test_that("mpsg_fit gives the result of the engine on the same data", {
     expect_identical(unname(lapply(f$coefficients, unname)), unname(lapply(ref$beta, unname)), label = w)
     expect_identical(f$selected$mpsg, d$groups[ref$selected_groups], label = w)
     expect_identical(f$stability$near$group, d$groups[ref$stability$near$group], label = w)
-    expect_identical(f$stability$individual$group, d$groups[ref$stability$individual$group], label = w)
     expect_identical(f$path, ref$path, label = w)
   }
   # default grid of mpsg_control(): 9 alpha, 30 lambda
@@ -337,7 +336,7 @@ test_that("accessor functions read both layers", {
                    ignore_attr = TRUE)
   expect_error(selected_variables(f, group = "G9"), "Unknown group")
   u <- unstable_groups(f)
-  expect_identical(names(u), c("group", "status", "check", "status_elsewhere", "passes_adhoc"))
+  expect_identical(names(u), c("group", "status", "status_near_equivalent", "passes_adhoc"))
   expect_output(print(f), "Layer 1 - MPSG selection")
   expect_output(print(f), "Layer 2 - ad hoc filter: [0-9]+ groups? and [0-9]+ variables? kept")
   expect_output(print(f), "Group selection: ")
@@ -352,34 +351,33 @@ test_that("accessor functions read both layers", {
   expect_error(mpsg_fit(d, model = "other"))
 })
 
-test_that("stability of the group selection: both checks, as computed from the refined points", {
+test_that("stability of the group selection: near-equivalent models, as computed from the refined points", {
   d <- mpsg_data(x$long, n = x$n, cov = x$cov)
   f <- mpsg_fit(d, control = small_ctrl)
   r <- f$refined
   near_ids <- setdiff(r$id[r$MIC <= min(r$MIC) + f$unit], f$diagnostics$best_id)
   expect_true(all(f$stability$near$point %in% near_ids))
   expect_true(all(f$stability$near$gap_units <= 1 & f$stability$near$gap_units >= 0))
-  expect_true(all(f$stability$individual$gap_units < 0))
   u <- unstable_groups(f)
   st <- f$stability
-  expect_setequal(u$group[u$check == "near-equivalent models"], unique(st$near$group))
-  ind <- st$individual
-  expect_setequal(u$group[u$check == "best individual fit"], ind$group[ind$selected_retained != ind$selected_elsewhere])
+  expect_identical(names(st), "near")
+  expect_setequal(u$group, unique(st$near$group))
+  expect_false(anyDuplicated(u$group) > 0)
   k <- length(unique(st$near$group))
   expect_output(print(f), if (k) sprintf("Group selection: %d groups? depends? on the choice", k)
                           else "Group selection: stable \\(no near-equivalent model changes it\\)")
-  # a constructed object: one group changes with a near-equivalent model, another one only in its variables
+  # constructed objects: one group changes with two near-equivalent models; no group changes
   f2 <- f
-  f2$stability$near <- data.frame(group = "G3", point = "p1", selected_retained = FALSE, selected_elsewhere = TRUE,
-                                  gap_units = 0.5)
-  f2$stability$individual <- data.frame(group = c("G1", "G2"), point = "p2", selected_retained = c(TRUE, TRUE),
-                                        selected_elsewhere = c(TRUE, FALSE), variables_differ = TRUE, gap_units = -1)
+  f2$stability$near <- data.frame(group = c("G3", "G3"), point = c("p1", "p2"), selected_retained = FALSE,
+                                  selected_elsewhere = TRUE, gap_units = c(0.5, 0.8))
   out <- capture.output(print(summary(f2)))
-  expect_true(any(grepl("G3: not selected in the retained model, selected with a near-equivalent model", out)))
-  expect_true(any(grepl("G2: selected in the retained model, not selected with its best individual fit", out)))
-  expect_true(any(grepl("selected variables differ for 1 group \\(G1\\)", out)))
+  expect_true(any(grepl("G3: not selected in the retained model, selected in a near-equivalent model", out)))
+  expect_identical(unstable_groups(f2)$status_near_equivalent, "selected")
   expect_output(print(f2), "Group selection: 1 group depends on the choice between near-equivalent models")
-  expect_false(any(grepl("units", out)))
+  expect_false(any(grepl("units|individual", out)))
+  f2$stability$near <- f2$stability$near[0, ]
+  expect_output(print(summary(f2)), "No group changes status with a near-equivalent model")
+  expect_identical(nrow(unstable_groups(f2)), 0L)
 })
 
 test_that("display: p-values below 1e-300, Q with one decimal, many groups removed", {

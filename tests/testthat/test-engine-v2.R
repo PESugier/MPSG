@@ -171,8 +171,9 @@ test_that("cost of the refinement and stability of the group selection are consi
   r <- f$refined
   near <- setdiff(r$id[r$MIC <= min(r$MIC) + f$unit], f$best_id)
   expect_true(all(st$near$point %in% near))
-  expect_true(all(st$individual$gap_units < 0))
-  expect_true(all(st$individual$selected_retained == (st$individual$group %in% f$selected_groups)))
+  expect_identical(names(st), "near")
+  expect_true(all(st$near$selected_retained == (st$near$group %in% f$selected_groups)))
+  expect_true(all(st$near$selected_retained != st$near$selected_elsewhere))
 })
 
 test_that("control and data checks", {

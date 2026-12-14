@@ -32,24 +32,18 @@
 #'
 #' @section Stability of the group selection:
 #' On real data the truth is unknown; what can be checked is how stable the
-#' decision taken for each group is. Two checks are made (indicative only):
-#' 1. **Near-equivalent models**: the models whose MIC is within one unit of
-#'    the best one (one unit, `sum_s log(n_s) / n_s`, is the cost of one more
-#'    non-zero estimate in every study). A group whose status (selected or
-#'    not) differs between the retained model and one of these models depends
-#'    on the choice between near-equivalent models.
-#' 2. **Best individual fit**: for each group, its best version (smallest
-#'    contribution to the MIC) among the points of the grid computed with the
-#'    strict tolerances. When this version is at another point, its status may
-#'    differ from the retained model, or only its selected variables.
+#' decision taken for each group is (indicative only). The models whose MIC is
+#' within one unit of the best one are called near-equivalent (one unit,
+#' `sum_s log(n_s) / n_s`, is the cost of one more non-zero estimate in every
+#' study); only the points of the grid computed with the strict tolerances
+#' are considered. A group whose status (selected or not) differs between the
+#' retained model and one of these models depends on the choice between
+#' near-equivalent models.
 #'
-#' `print()` reports the first check in one line; `summary()` names the groups
-#' whose status would change (either check), then the number of groups whose
-#' selected variables only would change; [unstable_groups()] returns them as a
-#' table. The differences of MIC are kept in the element `stability` of the
-#' object. The ad hoc filter is a separate layer: it may or may not confirm
-#' these groups. With `control = mpsg_control(preset = "paper")`, only the
-#' first check is available.
+#' `print()` gives the number of these groups in one line; `summary()` names
+#' them; [unstable_groups()] returns them as a table. The differences of MIC
+#' are kept in the element `stability` of the object. The ad hoc filter is a
+#' separate layer: it may or may not confirm these groups.
 #'
 #' @section Computation:
 #' With the default settings, the model is fitted group by group (see
@@ -180,7 +174,6 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
          n_empty_guard = d$n_empty_guard, empty_guard_used = d$empty_guard_used, extensions = d$extensions,
          refine_cost = d$refine_cost,
          n_recomputed = d$n_recomputed, states_peak_bytes = d$states_peak_bytes,
-         combination_gap = d$combination_gap,
          idle = d$idle, best_id = f$best_id, best_index = f$best_index))
 }
 
@@ -227,8 +220,7 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
   sel_of <- function(b) vapply(b, function(x) any(x != 0), logical(1))
   best_sel <- sel_of(f$beta)
   best <- which(best_sel)
-  # near-equivalent models (first check of the stability); the second check needs the
-  # group-wise computation and is not available here
+  # near-equivalent models (stability of the group selection)
   near <- setdiff(which(f$path$MIC <= min(f$path$MIC) + unit), f$best_index)
   near_tab <- do.call(rbind, lapply(near, function(j) {
     s <- sel_of(f$path_beta[[j]])
@@ -245,7 +237,7 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
   for (g in seq_along(beta)) dimnames(beta[[g]]) <- dimnames(data$beta[[g]])
   path <- f$path
   list(alpha = f$alpha, lambda = f$lambda, MIC = as.numeric(f$MIC), beta = beta, selected = best,
-       stability = list(near = near_tab, individual = NULL), path = path, refined = NULL,
+       stability = list(near = near_tab), path = path, refined = NULL,
        n_workers = max(1L, min(ncores, nrow(path))),
        timing = c(f$timing, total_engine = .v2_now() - t0),
        diagnostics = list(nonconv = sum(!path$converged), n_points = nrow(path), best_index = f$best_index))

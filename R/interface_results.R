@@ -14,9 +14,9 @@
 #'   each study.
 #' * `adhoc_details()`: statistics of the ad hoc filter for the groups
 #'   selected by MPSG (or all groups), one row per group and study.
-#' * `unstable_groups()`: groups whose status (selected or not) would change
-#'   with a near-equivalent model or with their best individual fit (see the
-#'   section *Stability of the group selection* of [mpsg_fit()]).
+#' * `unstable_groups()`: groups whose status (selected or not) changes with a
+#'   near-equivalent model, whose MIC is within one unit of the best one (see
+#'   the section *Stability of the group selection* of [mpsg_fit()]).
 #'
 #' @param fit An object of class `"mpsg_fit"`.
 #' @param adhoc `TRUE` (after the ad hoc filter) or `FALSE` (selection of MPSG
@@ -37,11 +37,11 @@
 #'   `pass` (`Q >= threshold`), `basis` (covariance used for `Q`: `"as_given"`,
 #'   `"regularized"` or `"diagonal"`) and `kept` (the group passes in every
 #'   study); p-values below the smallest positive number are 0 and printed as
-#'   `"< 1e-300"`. `unstable_groups()`: a data frame with one row per group and
-#'   check, with the columns `group`, `status` (in the retained model:
-#'   `"selected"` or `"not selected"`), `check` (`"near-equivalent models"` or
-#'   `"best individual fit"`), `status_elsewhere` and `passes_adhoc` (the group
-#'   passes the ad hoc filter; `NA` if the filter was not applied).
+#'   `"< 1e-300"`. `unstable_groups()`: a data frame with one row per group,
+#'   with the columns `group`, `status` (in the retained model: `"selected"` or
+#'   `"not selected"`), `status_near_equivalent` (in the near-equivalent model
+#'   or models where it differs) and `passes_adhoc` (the group passes the ad hoc
+#'   filter; `NA` if the filter was not applied).
 #'
 #' @seealso [mpsg_fit()], [coef.mpsg_fit()], [plot.mpsg_fit()].
 #' @name mpsg-results
@@ -155,29 +155,19 @@ print.mpsg_adhoc_table <- function(x, ...) {
   invisible(x)
 }
 
-# Table of the groups whose status changes, one row per group and check
+# Table of the groups whose status changes with a near-equivalent model, one row per group
 .unstable_table <- function(fit) {
-  st <- fit$stability
-  rows <- list()
+  nr <- fit$stability$near
   lab <- function(x) ifelse(x, "selected", "not selected")
-  if (!is.null(st$near) && nrow(st$near)) {
-    nr <- st$near[!duplicated(st$near$group), ]
-    rows$near <- data.frame(group = nr$group, status = lab(nr$selected_retained), check = "near-equivalent models",
-                            status_elsewhere = lab(nr$selected_elsewhere), stringsAsFactors = FALSE)
+  if (is.null(nr) || !nrow(nr)) {
+    out <- data.frame(group = character(0), status = character(0), status_near_equivalent = character(0),
+                      stringsAsFactors = FALSE)
+  } else {
+    nr <- nr[!duplicated(nr$group), ]
+    out <- data.frame(group = nr$group, status = lab(nr$selected_retained),
+                      status_near_equivalent = lab(nr$selected_elsewhere), stringsAsFactors = FALSE)
+    out <- out[order(match(out$group, fit$groups)), , drop = FALSE]
   }
-  if (!is.null(st$individual)) {
-    ind <- st$individual[st$individual$selected_retained != st$individual$selected_elsewhere, ]
-    if (nrow(ind)) {
-      rows$individual <- data.frame(group = ind$group, status = lab(ind$selected_retained), check = "best individual fit",
-                                    status_elsewhere = lab(ind$selected_elsewhere), stringsAsFactors = FALSE)
-    }
-  }
-  out <- do.call(rbind, rows)
-  if (is.null(out)) {
-    out <- data.frame(group = character(0), status = character(0), check = character(0),
-                      status_elsewhere = character(0), stringsAsFactors = FALSE)
-  }
-  out <- out[order(match(out$group, fit$groups), out$check != "near-equivalent models"), , drop = FALSE]
   if (fit$adhoc) {
     ok <- tapply(fit$adhoc_table$pass, factor(fit$adhoc_table$group, levels = fit$groups), all)
     out$passes_adhoc <- unname(ok[out$group])
@@ -258,11 +248,9 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
 #' table of the groups selected by MPSG, the stability of the group selection
 #' and the diagnostics of the computation.
 #'
-#' The stability of the group selection (indicative, see [mpsg_fit()]) first
-#' names the groups whose status (selected or not) would change with a
-#' near-equivalent model or with their best individual fit, then gives the
-#' number of groups whose selected variables only would change in their best
-#' individual fit.
+#' The stability of the group selection (indicative, see [mpsg_fit()]) names
+#' the groups whose status (selected or not) changes with a near-equivalent
+#' model, whose MIC is within one unit of the best one.
 #'
 #' The diagnostics are: the number of fits of a group at a point of the grid
 #' that reached the maximum number of iterations, out of all the fits
@@ -314,27 +302,16 @@ summary.mpsg_fit <- function(object, ...) {
             class = "summary.mpsg_fit")
 }
 
-.cat_stability <- function(f, unstable) {
+.cat_stability <- function(unstable) {
   cat("\nStability of the group selection (indicative):\n")
   if (nrow(unstable)) {
-    cat("  Groups whose status would change:\n")
-    for (g in unique(unstable$group)) {
-      u <- unstable[unstable$group == g, ]
-      cat(sprintf("    %s: %s in the retained model, %s with %s\n", g, u$status[1], u$status_elsewhere[1],
-                  paste(ifelse(u$check == "near-equivalent models", "a near-equivalent model", "its best individual fit"),
-                        collapse = " and ")))
+    cat("  Groups whose status changes with a near-equivalent model (MIC within one unit of the best):\n")
+    for (k in seq_len(nrow(unstable))) {
+      cat(sprintf("    %s: %s in the retained model, %s in a near-equivalent model\n", unstable$group[k],
+                  unstable$status[k], unstable$status_near_equivalent[k]))
     }
   } else {
-    cat("  No group would change status.\n")
-  }
-  ind <- f$stability$individual
-  if (is.null(ind)) {
-    cat("  (Best individual fit of each group: not available with the settings of the paper.)\n")
-  } else {
-    v <- ind$group[ind$selected_retained & ind$selected_elsewhere & ind$variables_differ %in% TRUE]
-    cat(sprintf("  Selection unchanged for all other groups; selected variables differ for %d group%s%s.\n",
-                length(v), if (length(v) == 1) "" else "s",
-                if (length(v)) paste0(" (", .list_names(v, 10), ") in their best individual fit") else ""))
+    cat("  No group changes status with a near-equivalent model (MIC within one unit of the best).\n")
   }
 }
 
@@ -353,7 +330,7 @@ print.summary.mpsg_fit <- function(x, ...) {
   } else {
     cat("  none\n")
   }
-  .cat_stability(f, x$unstable)
+  .cat_stability(x$unstable)
   d <- x$diagnostics
   cat("\nDiagnostics:\n")
   if (f$preset == "paper") {

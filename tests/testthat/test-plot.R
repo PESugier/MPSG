@@ -51,7 +51,7 @@ test_that("plots of the settings of the paper", {
                    n = c(2000, 2000))
   f <- suppressWarnings(mpsg_fit(dat, weights = "standard", control = mpsg_control(preset = "paper", alpha = 0.5, nlambda = 5)))
   expect_no_warning(ggplot2::ggplotGrob(plot(f, type = "mic_path")))
-  expect_output(print(summary(f)), "not available with the settings of the paper")
+  expect_output(print(summary(f)), "Stability of the group selection")
 })
 
 test_that("Manhattan plot: subtitle without selected group, thinning on a grid; MIC path limited to the best models", {

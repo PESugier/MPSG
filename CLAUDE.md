@@ -89,8 +89,8 @@ attendre ») et continuer.
   ligne CRLF (il supprime les CR) ; passer par un script (Python ou R) qui
   préserve les fins de ligne.
 - Sur le PC perso, lancer `R CMD check` avec `--no-manual` (installation
-  LaTeX incomplète) ; le manuel PDF est vérifié sur le PC pro ou par
-  l'intégration continue.
+  LaTeX incomplète) ; le manuel PDF est vérifié sur le PC pro (TinyTeX
+  installé le 2026-12-14) et par l'intégration continue.
 
 ## Langue
 - Toute documentation publique est en anglais : README, vignettes, aide

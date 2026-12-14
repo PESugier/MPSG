@@ -71,26 +71,18 @@ in every study (Sugier et al. 2025).
 \section{Stability of the group selection}{
 
 On real data the truth is unknown; what can be checked is how stable the
-decision taken for each group is. Two checks are made (indicative only):
-\enumerate{
-\item \strong{Near-equivalent models}: the models whose MIC is within one unit of
-the best one (one unit, \verb{sum_s log(n_s) / n_s}, is the cost of one more
-non-zero estimate in every study). A group whose status (selected or
-not) differs between the retained model and one of these models depends
-on the choice between near-equivalent models.
-\item \strong{Best individual fit}: for each group, its best version (smallest
-contribution to the MIC) among the points of the grid computed with the
-strict tolerances. When this version is at another point, its status may
-differ from the retained model, or only its selected variables.
-}
+decision taken for each group is (indicative only). The models whose MIC is
+within one unit of the best one are called near-equivalent (one unit,
+\verb{sum_s log(n_s) / n_s}, is the cost of one more non-zero estimate in every
+study); only the points of the grid computed with the strict tolerances
+are considered. A group whose status (selected or not) differs between the
+retained model and one of these models depends on the choice between
+near-equivalent models.
 
-\code{print()} reports the first check in one line; \code{summary()} names the groups
-whose status would change (either check), then the number of groups whose
-selected variables only would change; \code{\link[=unstable_groups]{unstable_groups()}} returns them as a
-table. The differences of MIC are kept in the element \code{stability} of the
-object. The ad hoc filter is a separate layer: it may or may not confirm
-these groups. With \code{control = mpsg_control(preset = "paper")}, only the
-first check is available.
+\code{print()} gives the number of these groups in one line; \code{summary()} names
+them; \code{\link[=unstable_groups]{unstable_groups()}} returns them as a table. The differences of MIC
+are kept in the element \code{stability} of the object. The ad hoc filter is a
+separate layer: it may or may not confirm these groups.
 }
 
 \section{Computation}{

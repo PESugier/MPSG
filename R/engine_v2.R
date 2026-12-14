@@ -518,22 +518,6 @@ NULL
   list(res = res, bytes = .v2_states_bytes(st), busy = .v2_now() - t0)
 }
 
-# Indices of the nonzero rows (selected variables) of groups at refined points.
-# req: list of list(id, group) (group: global index); returns, for every element
-# of req held by this worker, list(k = position in req, rows).
-.v2_w_support <- function(run_id, req) {
-  t0 <- .v2_now()
-  st <- .v2_store(run_id)
-  out <- list()
-  for (k in seq_along(req)) {
-    q <- req[[k]]
-    if (!(q$group %in% st$ids)) next
-    zc <- st$refz[[q$id]][[as.character(q$group)]]
-    out[[length(out) + 1L]] <- list(k = k, rows = if (is.null(zc)) integer(0) else zc$rows)
-  }
-  list(out = out, busy = .v2_now() - t0)
-}
-
 # Coefficients of the groups of this worker selected at point id
 .v2_w_coef <- function(run_id, id) {
   t0 <- .v2_now()
@@ -855,21 +839,13 @@ NULL
   for (g in seq_len(G)) dimnames(beta[[g]]) <- dimnames(data$groups[[g]]$beta)
   timing["coefficients"] <- .v2_now() - t0
 
-  # combination diagnostic (indicative): best version of every group among the
-  # refined points, against the retained model
-  cmat <- matrix(mic0, G, length(pts))
+  # status of every group at every refined point
   smat <- matrix(FALSE, G, length(pts))
-  for (j in seq_along(pts)) {
-    cmat[pts[[j]]$ids, j] <- pts[[j]]$contrib
-    smat[pts[[j]]$ids, j] <- pts[[j]]$sel
-  }
+  for (j in seq_along(pts)) smat[pts[[j]]$ids, j] <- pts[[j]]$sel
   jb <- which.min(mics)
-  jmin <- apply(cmat, 1, which.min)
-  combo <- sum(cmat[cbind(seq_len(G), jmin)])
 
-  # stability of the selection of the groups
-  # 1. models within one unit of the best MIC: groups whose status differs from
-  #    the retained model
+  # stability of the selection of the groups: models within one unit of the best
+  # MIC, groups whose status differs from the retained model
   near_rows <- lapply(setdiff(which(mics <= min(mics) + unit), jb), function(j) {
     g <- which(smat[, j] != smat[, jb])
     if (!length(g)) return(NULL)
@@ -881,27 +857,6 @@ NULL
     near_tab <- data.frame(group = integer(0), point = character(0), selected_retained = logical(0),
                            selected_elsewhere = logical(0), gap_units = numeric(0))
   }
-  # 2. best individual version of every group among the refined points (strictly
-  #    better than its version in the retained model): status, or only the
-  #    selected variables, different
-  jind <- ifelse(cmat[cbind(seq_len(G), jmin)] < cmat[, jb], jmin, jb)
-  other <- which(jind != jb & (smat[cbind(seq_len(G), jind)] | smat[, jb]))
-  ind_tab <- data.frame(group = other, point = vapply(jind[other], function(j) pts[[j]]$id, character(1)),
-                        selected_retained = smat[cbind(other, rep(jb, length(other)))],
-                        selected_elsewhere = smat[cbind(other, jind[other])],
-                        variables_differ = rep(NA, length(other)), gap_units = (cmat[cbind(other, jind[other])] - cmat[other, jb]) / unit)
-  both <- which(ind_tab$selected_retained & ind_tab$selected_elsewhere)
-  if (length(both)) {
-    req <- c(lapply(both, function(k) list(id = best$id, group = ind_tab$group[k])),
-             lapply(both, function(k) list(id = ind_tab$point[k], group = ind_tab$group[k])))
-    rs <- .v2_run(ex, "support", .v2_w_support, run_id = run_id, req = req)
-    rows_of <- vector("list", length(req))
-    for (r in rs) for (o in r$out) rows_of[o$k] <- list(o$rows)
-    nb <- length(both)
-    ind_tab$variables_differ[both] <- vapply(seq_len(nb), function(k) !identical(rows_of[[k]], rows_of[[nb + k]]),
-                                             logical(1))
-  }
-  ind_tab$variables_differ[ind_tab$selected_retained != ind_tab$selected_elsewhere] <- TRUE
 
   # outputs
   offs <- c(0, cumsum(m))[seq_len(G)]
@@ -939,7 +894,7 @@ NULL
        best_index = if (is.na(best$pos)) NA_integer_ else ord[[best$ai]][best$pos], best_id = best$id,
        MIC = best$MIC, beta = beta, selected_groups = as.integer(best_groups), selected_variables = sv,
        uncertain_groups = as.integer(uncertain), path = path, refined = refined, lambda_max = lmax, mic0 = mic0,
-       unit = unit, stability = list(near = near_tab, individual = ind_tab),
+       unit = unit, stability = list(near = near_tab),
        diagnostics = list(
          nonconv_explore = nonconv_explore, iterations_explore = iter_explore,
          nonconv_refine = sum(vapply(pts, `[[`, numeric(1), "nonconv")),
@@ -948,8 +903,6 @@ NULL
          n_empty_guard = n_guard, empty_guard_used = control$rule == "loc" && !(best$id %in% c(main_ids, ext_ids)),
          starts = starts, extensions = ext, n_recomputed = n_recomputed,
          points_recomputed = unique(points_recomputed), states_peak_bytes = ex$bytes,
-         combination_gap = (best$MIC - combo) / unit,
-         combination_groups_changed = which(smat[cbind(seq_len(G), jmin)] != smat[, jb]),
          refine_cost = refine_cost,
          idle = idle, n_workers = n_workers, assignment = assign_ids, time_group_step0 = t_group0),
        timing = timing, control = control, weights = weights)

@@ -32,11 +32,9 @@ table of the groups selected by MPSG, the stability of the group selection
 and the diagnostics of the computation.
 }
 \details{
-The stability of the group selection (indicative, see \code{\link[=mpsg_fit]{mpsg_fit()}}) first
-names the groups whose status (selected or not) would change with a
-near-equivalent model or with their best individual fit, then gives the
-number of groups whose selected variables only would change in their best
-individual fit.
+The stability of the group selection (indicative, see \code{\link[=mpsg_fit]{mpsg_fit()}}) names
+the groups whose status (selected or not) changes with a near-equivalent
+model, whose MIC is within one unit of the best one.
 
 The diagnostics are: the number of fits of a group at a point of the grid
 that reached the maximum number of iterations, out of all the fits

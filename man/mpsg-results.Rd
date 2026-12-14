@@ -57,11 +57,11 @@ they were given to \code{\link[=mpsg_data]{mpsg_data()}}) and one column \verb{c
 \code{pass} (\code{Q >= threshold}), \code{basis} (covariance used for \code{Q}: \code{"as_given"},
 \code{"regularized"} or \code{"diagonal"}) and \code{kept} (the group passes in every
 study); p-values below the smallest positive number are 0 and printed as
-\code{"< 1e-300"}. \code{unstable_groups()}: a data frame with one row per group and
-check, with the columns \code{group}, \code{status} (in the retained model:
-\code{"selected"} or \code{"not selected"}), \code{check} (\code{"near-equivalent models"} or
-\code{"best individual fit"}), \code{status_elsewhere} and \code{passes_adhoc} (the group
-passes the ad hoc filter; \code{NA} if the filter was not applied).
+\code{"< 1e-300"}. \code{unstable_groups()}: a data frame with one row per group,
+with the columns \code{group}, \code{status} (in the retained model: \code{"selected"} or
+\code{"not selected"}), \code{status_near_equivalent} (in the near-equivalent model
+or models where it differs) and \code{passes_adhoc} (the group passes the ad hoc
+filter; \code{NA} if the filter was not applied).
 }
 \description{
 Accessor functions for the results of \code{\link[=mpsg_fit]{mpsg_fit()}}.
@@ -74,9 +74,9 @@ all of them, or of the groups given), with their penalized estimates in
 each study.
 \item \code{adhoc_details()}: statistics of the ad hoc filter for the groups
 selected by MPSG (or all groups), one row per group and study.
-\item \code{unstable_groups()}: groups whose status (selected or not) would change
-with a near-equivalent model or with their best individual fit (see the
-section \emph{Stability of the group selection} of \code{\link[=mpsg_fit]{mpsg_fit()}}).
+\item \code{unstable_groups()}: groups whose status (selected or not) changes with a
+near-equivalent model, whose MIC is within one unit of the best one (see
+the section \emph{Stability of the group selection} of \code{\link[=mpsg_fit]{mpsg_fit()}}).
 }
 }
 \examples{

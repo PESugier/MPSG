@@ -7,35 +7,43 @@
 #'
 #' Accessor functions for the results of [mpsg_fit()].
 #' * `selected_groups()`: names of the groups selected, after the ad hoc
-#'   filter (`layer = "adhoc"`, layer 2, the default when the filter was
-#'   applied) or by MPSG alone (`layer = "mpsg"`, layer 1).
+#'   filter (`adhoc = TRUE`, the default when the filter was applied) or by
+#'   MPSG alone (`adhoc = FALSE`).
 #' * `selected_variables()`: variables selected in the selected groups (of
-#'   all groups, or of one group), with their penalized estimates in each
-#'   study.
+#'   all of them, or of the groups given), with their penalized estimates in
+#'   each study.
 #' * `adhoc_details()`: statistics of the ad hoc filter for the groups
 #'   selected by MPSG (or all groups), one row per group and study.
-#' * `uncertain_groups()`: groups selected by a model whose MIC is within one
-#'   unit of the best one, but not by the model retained.
+#' * `unstable_groups()`: groups whose status (selected or not) would change
+#'   with a near-equivalent model or with their best individual fit (see the
+#'   section *Stability of the group selection* of [mpsg_fit()]).
 #'
 #' @param fit An object of class `"mpsg_fit"`.
-#' @param layer `"adhoc"` (layer 2, after the ad hoc filter) or `"mpsg"`
-#'   (layer 1, selection of MPSG). By default, layer 2 if the filter was
-#'   applied, layer 1 otherwise.
-#' @param group `NULL` (all the selected groups) or the name of a group.
+#' @param adhoc `TRUE` (after the ad hoc filter) or `FALSE` (selection of MPSG
+#'   alone, before the filter). The default is `TRUE` when the filter was
+#'   applied by [mpsg_fit()], `FALSE` otherwise.
+#' @param group `NULL` (all the selected groups) or names of groups.
 #' @param all For `adhoc_details()`: `FALSE` (default) for the groups
 #'   selected by MPSG, `TRUE` for all the groups.
+#' @param x A table returned by `adhoc_details()`.
 #' @param ... Not used.
 #'
-#' @return `selected_groups()` and `uncertain_groups()`: a character vector of
-#'   names of groups. `selected_variables()`: a data frame with the columns
-#'   `group`, `variable`, `position` (position of the variable in its group)
-#'   and one column per study (penalized estimates). `adhoc_details()`: a data
-#'   frame with the columns `group`, `study`, `m` (number of variables), `Q`,
-#'   `threshold`, `p_value`, `pass` (`Q >= threshold`), `basis` (`"full"`,
-#'   `"regularized"` or `"diagonal"` covariance used for `Q`) and `kept`
-#'   (the group passes in every study).
+#' @return `selected_groups()`: a character vector of names of groups.
+#'   `selected_variables()`: a data frame with the columns `group`, `variable`,
+#'   `index_in_group` (rank of the variable in its group), `chr` and `pos` (if
+#'   they were given to [mpsg_data()]) and one column `coef_<study>` per study
+#'   (penalized estimates). `adhoc_details()`: a data frame with the columns
+#'   `group`, `study`, `m` (number of variables), `Q`, `threshold`, `p_value`,
+#'   `pass` (`Q >= threshold`), `basis` (covariance used for `Q`: `"as_given"`,
+#'   `"regularized"` or `"diagonal"`) and `kept` (the group passes in every
+#'   study); p-values below the smallest positive number are 0 and printed as
+#'   `"< 1e-300"`. `unstable_groups()`: a data frame with one row per group and
+#'   check, with the columns `group`, `status` (in the retained model:
+#'   `"selected"` or `"not selected"`), `check` (`"near-equivalent models"` or
+#'   `"best individual fit"`), `status_elsewhere` and `passes_adhoc` (the group
+#'   passes the ad hoc filter; `NA` if the filter was not applied).
 #'
-#' @seealso [mpsg_fit()], [coef.mpsg_fit()].
+#' @seealso [mpsg_fit()], [coef.mpsg_fit()], [plot.mpsg_fit()].
 #' @name mpsg-results
 #' @examples
 #' set.seed(2)
@@ -46,10 +54,11 @@
 #'                  n = c(S1 = 2000, S2 = 2000))
 #' fit <- mpsg_fit(dat, control = mpsg_control(alpha = c(0.3, 0.7), nlambda = 10))
 #' selected_groups(fit)
-#' selected_groups(fit, layer = "mpsg")
+#' selected_groups(fit, adhoc = FALSE)
+#' selected_variables(fit)
 #' selected_variables(fit, group = "G1")
 #' adhoc_details(fit)
-#' uncertain_groups(fit)
+#' unstable_groups(fit)
 NULL
 
 #' @rdname mpsg-results
@@ -66,44 +75,57 @@ adhoc_details <- function(fit, ...) UseMethod("adhoc_details")
 
 #' @rdname mpsg-results
 #' @export
-uncertain_groups <- function(fit, ...) UseMethod("uncertain_groups")
+unstable_groups <- function(fit, ...) UseMethod("unstable_groups")
 
-.layer <- function(fit, layer) {
-  if (is.null(layer)) return(if (fit$adhoc) "adhoc" else "mpsg")
-  layer <- match.arg(layer, c("adhoc", "mpsg"))
-  if (layer == "adhoc" && !fit$adhoc) {
-    stop("The ad hoc filter was not applied (adhoc = FALSE): use layer = \"mpsg\".", call. = FALSE)
+# Layer asked: adhoc missing -> setting of the fit
+.use_adhoc <- function(fit, adhoc, given) {
+  if (!given) return(fit$adhoc)
+  if (!is.logical(adhoc) || length(adhoc) != 1 || is.na(adhoc)) stop("'adhoc' must be TRUE or FALSE.", call. = FALSE)
+  if (adhoc && !fit$adhoc) {
+    stop("The ad hoc filter was not applied (mpsg_fit(..., adhoc = FALSE)): use adhoc = FALSE.", call. = FALSE)
   }
-  layer
+  adhoc
 }
 
 #' @rdname mpsg-results
 #' @export
-selected_groups.mpsg_fit <- function(fit, layer = NULL, ...) {
-  fit$selected[[.layer(fit, layer)]]
+selected_groups.mpsg_fit <- function(fit, adhoc = TRUE, ...) {
+  fit$selected[[if (.use_adhoc(fit, adhoc, !missing(adhoc))) "adhoc" else "mpsg"]]
 }
 
 #' @rdname mpsg-results
 #' @export
-selected_variables.mpsg_fit <- function(fit, group = NULL, layer = NULL, ...) {
-  sel <- selected_groups(fit, layer = layer)
+selected_variables.mpsg_fit <- function(fit, group = NULL, adhoc = TRUE, ...) {
+  sel <- fit$selected[[if (.use_adhoc(fit, adhoc, !missing(adhoc))) "adhoc" else "mpsg"]]
   if (!is.null(group)) {
-    if (length(group) != 1 || !(group %in% fit$groups)) stop("Unknown group: ", group, ".", call. = FALSE)
-    sel <- intersect(sel, group)
+    unk <- setdiff(group, fit$groups)
+    if (length(unk)) stop("Unknown group(s): ", paste(unk, collapse = ", "), ".", call. = FALSE)
+    sel <- sel[sel %in% group]
   }
+  est <- fit$estimates
   rows <- lapply(sel, function(g) {
     b <- fit$coefficients[[g]]
     r <- which(rowSums(b != 0) > 0)
     if (!length(r)) return(NULL)
-    out <- data.frame(group = rep(g, length(r)), variable = rownames(b)[r], position = r, stringsAsFactors = FALSE)
-    est <- as.data.frame(b[r, , drop = FALSE])
-    names(est) <- fit$studies
-    cbind(out, est)
+    out <- data.frame(group = rep(g, length(r)), variable = rownames(b)[r], index_in_group = r,
+                      stringsAsFactors = FALSE)
+    if (!is.null(est$chr)) {
+      out$chr <- est$chr[[g]][r]
+      out$pos <- est$pos[[g]][r]
+    }
+    co <- as.data.frame(b[r, , drop = FALSE])
+    names(co) <- paste0("coef_", fit$studies)
+    cbind(out, co)
   })
   out <- do.call(rbind, rows)
   if (is.null(out)) {
-    out <- data.frame(group = character(0), variable = character(0), position = integer(0), stringsAsFactors = FALSE)
-    for (s in fit$studies) out[[s]] <- numeric(0)
+    out <- data.frame(group = character(0), variable = character(0), index_in_group = integer(0),
+                      stringsAsFactors = FALSE)
+    if (!is.null(est$chr)) {
+      out$chr <- character(0)
+      out$pos <- numeric(0)
+    }
+    for (s in fit$studies) out[[paste0("coef_", s)]] <- numeric(0)
   }
   rownames(out) <- NULL
   out
@@ -120,12 +142,55 @@ adhoc_details.mpsg_fit <- function(fit, all = FALSE, ...) {
     a <- a[order(match(a$group, fit$groups)), ]
   }
   rownames(a) <- NULL
+  class(a) <- c("mpsg_adhoc_table", "data.frame")
   a
 }
 
 #' @rdname mpsg-results
 #' @export
-uncertain_groups.mpsg_fit <- function(fit, ...) fit$uncertain
+print.mpsg_adhoc_table <- function(x, ...) {
+  y <- as.data.frame(unclass(x), stringsAsFactors = FALSE)
+  y$p_value <- .fmt_p(y$p_value)
+  print(y, ...)
+  invisible(x)
+}
+
+# Table of the groups whose status changes, one row per group and check
+.unstable_table <- function(fit) {
+  st <- fit$stability
+  rows <- list()
+  lab <- function(x) ifelse(x, "selected", "not selected")
+  if (!is.null(st$near) && nrow(st$near)) {
+    nr <- st$near[!duplicated(st$near$group), ]
+    rows$near <- data.frame(group = nr$group, status = lab(nr$selected_retained), check = "near-equivalent models",
+                            status_elsewhere = lab(nr$selected_elsewhere), stringsAsFactors = FALSE)
+  }
+  if (!is.null(st$individual)) {
+    ind <- st$individual[st$individual$selected_retained != st$individual$selected_elsewhere, ]
+    if (nrow(ind)) {
+      rows$individual <- data.frame(group = ind$group, status = lab(ind$selected_retained), check = "best individual fit",
+                                    status_elsewhere = lab(ind$selected_elsewhere), stringsAsFactors = FALSE)
+    }
+  }
+  out <- do.call(rbind, rows)
+  if (is.null(out)) {
+    out <- data.frame(group = character(0), status = character(0), check = character(0),
+                      status_elsewhere = character(0), stringsAsFactors = FALSE)
+  }
+  out <- out[order(match(out$group, fit$groups), out$check != "near-equivalent models"), , drop = FALSE]
+  if (fit$adhoc) {
+    ok <- tapply(fit$adhoc_table$pass, factor(fit$adhoc_table$group, levels = fit$groups), all)
+    out$passes_adhoc <- unname(ok[out$group])
+  } else {
+    out$passes_adhoc <- rep(NA, nrow(out))
+  }
+  rownames(out) <- NULL
+  out
+}
+
+#' @rdname mpsg-results
+#' @export
+unstable_groups.mpsg_fit <- function(fit, ...) .unstable_table(fit)
 
 #' Penalized estimates of a fitted MPSG model
 #'
@@ -148,23 +213,39 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
 
 .fmt_time <- function(sec) if (sec < 60) sprintf("%.1f s", sec) else sprintf("%.1f min", sec / 60)
 
+.n_selected_variables <- function(x, groups) {
+  sum(vapply(groups, function(g) sum(rowSums(x$coefficients[[g]] != 0) > 0), numeric(1)))
+}
+
+# Groups depending on the choice between near-equivalent models
+.near_groups <- function(x) {
+  if (is.null(x$stability$near)) character(0) else unique(x$stability$near$group)
+}
+
 .fit_lines <- function(x) {
-  n_var <- sum(vapply(x$selected$mpsg, function(g) sum(rowSums(x$coefficients[[g]] != 0) > 0), numeric(1)))
   lines <- sprintf("MPSG (%s weights%s): alpha = %s, lambda = %s, MIC = %s", x$weights,
                    if (x$preset == "paper") ", settings of the paper" else "",
                    format(signif(x$alpha, 4)), format(signif(x$lambda, 4)), sprintf("%.4f", x$MIC))
-  lines <- c(lines, sprintf("Layer 1 - MPSG selection: %d groups, %d variables", length(x$selected$mpsg), n_var))
+  n1 <- length(x$selected$mpsg)
+  v1 <- .n_selected_variables(x, x$selected$mpsg)
+  lines <- c(lines, sprintf("Layer 1 - MPSG selection: %d group%s, %d variable%s", n1, if (n1 == 1) "" else "s",
+                            v1, if (v1 == 1) "" else "s"))
   if (x$adhoc) {
     removed <- setdiff(x$selected$mpsg, x$selected$adhoc)
-    lines <- c(lines, sprintf("Layer 2 - ad hoc filter: %d groups kept, %s", length(x$selected$adhoc),
-                              if (length(removed)) sprintf("%d removed (%s)", length(removed),
-                                                           paste(c(utils::head(removed, 4), if (length(removed) > 4) "..."),
-                                                                 collapse = ", ")) else "none removed"))
+    nk <- length(x$selected$adhoc)
+    nv <- .n_selected_variables(x, x$selected$adhoc)
+    lines <- c(lines, sprintf("Layer 2 - ad hoc filter: %d group%s and %d variable%s kept, %s", nk, if (nk == 1) "" else "s",
+                              nv, if (nv == 1) "" else "s",
+                              if (length(removed)) sprintf("%d group%s removed (%s)", length(removed),
+                                                           if (length(removed) == 1) "" else "s", .list_names(removed, 10))
+                              else "no group removed"))
   } else {
     lines <- c(lines, "Layer 2 - ad hoc filter: not applied")
   }
-  lines <- c(lines, sprintf("Uncertain groups (within 1 variable of the best MIC): %s",
-                            if (length(x$uncertain)) paste(x$uncertain, collapse = ", ") else "none"))
+  k <- length(.near_groups(x))
+  lines <- c(lines, if (k) sprintf("Group selection: %d group%s depend%s on the choice between near-equivalent models (see summary())",
+                                   k, if (k > 1) "s" else "", if (k > 1) "" else "s")
+                    else "Group selection: stable (no near-equivalent model changes it)")
   lines <- c(lines, sprintf("Computed on %d core%s in %s.", x$ncores, if (x$ncores > 1) "s" else "",
                             .fmt_time(x$timing[["elapsed"]])))
   lines
@@ -172,26 +253,30 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
 
 #' Print and summarize a fitted MPSG model
 #'
-#' `print()` gives the model retained and the two layers of results;
-#' `summary()` adds the table of the selected groups and the diagnostics of
-#' the computation.
+#' `print()` gives the model retained, the two layers of results and the
+#' stability of the selection of the groups in one line; `summary()` adds the
+#' table of the groups selected by MPSG, the stability of the group selection
+#' and the diagnostics of the computation.
+#'
+#' The stability of the group selection (indicative, see [mpsg_fit()]) first
+#' names the groups whose status (selected or not) would change with a
+#' near-equivalent model or with their best individual fit, then gives the
+#' number of groups whose selected variables only would change in their best
+#' individual fit.
 #'
 #' The diagnostics are: the number of fits of a group at a point of the grid
-#' that reached the maximum number of iterations (exploration and
-#' refinement), the number of points refined, the uses of the second search
-#' from the best non-empty point, the extensions of the grid below its
-#' smallest `lambda`, and the combination diagnostic. The latter (indicative
-#' only) compares the MIC of the model retained with the MIC of the
-#' combination, group by group, of the best versions of each group among the
-#' refined points, in units of MIC (one unit is the cost of one more non-zero
-#' estimate in every study); it is not a model of the grid.
+#' that reached the maximum number of iterations, out of all the fits
+#' (exploration and refinement; see `max_iter` in [mpsg_control()]), the number
+#' of points refined, the uses of the second search from the best non-empty
+#' point, the extensions of the grid below its smallest `lambda` and, with
+#' `alpha_screening = TRUE`, the values of `alpha` skipped.
 #'
 #' @param x An object of class `"mpsg_fit"` or `"summary.mpsg_fit"`.
 #' @param object An object of class `"mpsg_fit"`.
 #' @param ... Not used.
 #' @return `print()` returns `x` invisibly; `summary()` returns an object of
 #'   class `"summary.mpsg_fit"` with the elements `groups` (table of the groups
-#'   selected by MPSG) and `diagnostics`.
+#'   selected by MPSG), `unstable` (see [unstable_groups()]) and `diagnostics`.
 #' @seealso [mpsg_fit()], [selected_groups()].
 #' @name mpsg_fit-summaries
 #' @examples
@@ -208,7 +293,7 @@ NULL
 #' @rdname mpsg_fit-summaries
 #' @export
 print.mpsg_fit <- function(x, ...) {
-  cat(.fit_lines(x), sep = "\n")
+  cat(.fit_lines(x), "Details: selected_groups(fit), selected_variables(fit), summary(fit)", sep = "\n")
   invisible(x)
 }
 
@@ -226,7 +311,32 @@ summary.mpsg_fit <- function(object, ...) {
   tab$threshold <- stats::qchisq(0.95, df = tab$m)
   if (object$adhoc) tab$kept <- sel %in% object$selected$adhoc
   rownames(tab) <- NULL
-  structure(list(fit = object, groups = tab, diagnostics = object$diagnostics), class = "summary.mpsg_fit")
+  structure(list(fit = object, groups = tab, unstable = .unstable_table(object), diagnostics = object$diagnostics),
+            class = "summary.mpsg_fit")
+}
+
+.cat_stability <- function(f, unstable) {
+  cat("\nStability of the group selection (indicative):\n")
+  if (nrow(unstable)) {
+    cat("  Groups whose status would change:\n")
+    for (g in unique(unstable$group)) {
+      u <- unstable[unstable$group == g, ]
+      cat(sprintf("    %s: %s in the retained model, %s with %s\n", g, u$status[1], u$status_elsewhere[1],
+                  paste(ifelse(u$check == "near-equivalent models", "a near-equivalent model", "its best individual fit"),
+                        collapse = " and ")))
+    }
+  } else {
+    cat("  No group would change status.\n")
+  }
+  ind <- f$stability$individual
+  if (is.null(ind)) {
+    cat("  (Best individual fit of each group: not available with the settings of the paper.)\n")
+  } else {
+    v <- ind$group[ind$selected_retained & ind$selected_elsewhere & ind$variables_differ %in% TRUE]
+    cat(sprintf("  Selection unchanged for all other groups; selected variables differ for %d group%s%s.\n",
+                length(v), if (length(v) == 1) "" else "s",
+                if (length(v)) paste0(" (", .list_names(v, 10), ") in their best individual fit") else ""))
+  }
 }
 
 #' @rdname mpsg_fit-summaries
@@ -239,19 +349,21 @@ print.summary.mpsg_fit <- function(x, ...) {
   cat("\nGroups selected by MPSG:\n")
   tb <- x$groups
   if (nrow(tb)) {
-    for (k in grep("^Q_|threshold", names(tb))) tb[[k]] <- signif(tb[[k]], 5)
+    for (k in grep("^Q_|threshold", names(tb))) tb[[k]] <- round(tb[[k]], 1)
     print(tb, row.names = FALSE)
   } else {
     cat("  none\n")
   }
+  .cat_stability(f, x$unstable)
   d <- x$diagnostics
   cat("\nDiagnostics:\n")
   if (f$preset == "paper") {
-    cat(sprintf("  Settings of the paper: %d models fitted; %d reached the maximum number of iterations\n",
-                d$n_points, d$nonconv))
+    cat(sprintf("  Settings of the paper: %d of %d model fits reached the maximum number of iterations (see ?mpsg_control)\n",
+                d$nonconv, d$n_points))
   } else {
-    cat(sprintf("  Maximum number of iterations reached: %d (exploration), %d (refinement)\n",
-                d$nonconv_explore, d$nonconv_refine))
+    cat(sprintf(paste0("  Maximum number of iterations reached: %d of %s group fits (exploration), %d of %s group fits ",
+                       "(refinement) (see ?mpsg_control)\n"), d$nonconv_explore, format(d$fits_explore, big.mark = ","),
+                d$nonconv_refine, format(d$fits_refine, big.mark = ",")))
     cat(sprintf("  Points refined: %d (in %d rounds); points with an empty model (exact MIC): %d\n",
                 d$n_points_refined, d$rounds, d$n_points_exact))
     cat(sprintf("  Second search from the best non-empty point: %s%s\n",
@@ -262,8 +374,14 @@ print.summary.mpsg_fit <- function(x, ...) {
                 if (is.null(ext) || !nrow(ext)) "none" else paste(sprintf("alpha = %s (%d step%s)", format(ext$alpha),
                                                                          ext$steps, ifelse(ext$steps > 1, "s", "")),
                                                                  collapse = ", ")))
-    cat(sprintf("  Combination diagnostic (indicative): %.2f units of MIC%s\n", d$combination_gap,
-                if (length(d$combination_groups_changed)) paste0("; groups concerned: ", .list_names(d$combination_groups_changed, 6)) else ""))
+    scr <- d$alpha_screening
+    if (!is.null(scr)) {
+      skipped <- scr$alpha[!scr$refined]
+      cat(sprintf("  Screening of the values of alpha: %s\n",
+                  if (length(skipped)) sprintf("%d of %d skipped (%s)", length(skipped), nrow(scr),
+                                               paste(format(sort(skipped)), collapse = ", "))
+                  else sprintf("none of the %d values skipped", nrow(scr))))
+    }
   }
   tm <- f$timing
   cat(sprintf("\nTime: %s on %d core%s", .fmt_time(tm[["elapsed"]]), f$ncores, if (f$ncores > 1) "s" else ""))

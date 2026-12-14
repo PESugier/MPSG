@@ -37,6 +37,19 @@
 #' `alpha` are kept in memory after the exploration; a point outside this
 #' window is recomputed if needed (same result, more time).
 #'
+#' @section Screening of the values of alpha (`alpha_screening = TRUE`):
+#' An optional acceleration of the refinement, off by default. The values of
+#' `alpha` are refined one at a time, in the order of their best MIC in the
+#' exploration (smallest first), each with the complete rule above. Before
+#' refining the next value, let `e` be the largest difference, in units of MIC,
+#' between the refined and the exploration MIC of all the points refined so
+#' far, and `d = max(1, 2 e)` units. If the best exploration MIC of this value
+#' of `alpha` exceeds the best refined MIC by at least `d` units, this value and
+#' all the following ones are skipped. The model retained is the same as
+#' without screening unless a skipped value of `alpha` would have given a
+#' better refined MIC than its exploration suggested by more than this margin.
+#' The values skipped are reported by `summary()` of the fit.
+#'
 #' @section Reproducing Sugier et al. (2025) (`preset = "paper"`):
 #' Every point of the grid is computed from zero (no warm start), in a single
 #' pass, with the tolerances `1e-3` (absolute) and `1e-2` (relative), and the
@@ -67,6 +80,9 @@
 #'   the best point of the exploration is the empty model (default `TRUE`).
 #' @param max_ext Maximum number of steps of the extension of the grid below
 #'   its smallest value of `lambda` (default 10; 0 disables the extension).
+#' @param alpha_screening Logical: skip the refinement of the values of `alpha`
+#'   that cannot compete (default `FALSE`; see the section *Screening of the
+#'   values of alpha*).
 #'
 #' @return An object of class `"mpsg_control"`, to be passed to [mpsg_fit()].
 #'
@@ -82,7 +98,7 @@
 #' @export
 mpsg_control <- function(preset = c("default", "paper"), alpha = seq(0.1, 0.9, by = 0.1), nlambda = 30,
                          lambda_min_ratio = 1e-3, explore_tol = c(1e-2, 1e-1), refine_tol = c(1e-4, 1e-3),
-                         max_iter = 1000, window = 8, empty_guard = TRUE, max_ext = 10) {
+                         max_iter = 1000, window = 8, empty_guard = TRUE, max_ext = 10, alpha_screening = FALSE) {
   preset <- match.arg(preset)
   if (!is.numeric(alpha) || !length(alpha) || anyNA(alpha) || any(alpha <= 0 | alpha >= 1)) {
     stop("'alpha' must contain values strictly between 0 and 1.", call. = FALSE)
@@ -96,7 +112,8 @@ mpsg_control <- function(preset = c("default", "paper"), alpha = seq(0.1, 0.9, b
               lambda_min_ratio = lambda_min_ratio, max_iter = as.integer(max_iter))
   if (preset == "paper") {
     given <- c(explore_tol = !missing(explore_tol), refine_tol = !missing(refine_tol), window = !missing(window),
-               empty_guard = !missing(empty_guard), max_ext = !missing(max_ext))
+               empty_guard = !missing(empty_guard), max_ext = !missing(max_ext),
+               alpha_screening = !missing(alpha_screening))
     if (any(given)) {
       warning("Ignored with preset = \"paper\": ", paste(names(given)[given], collapse = ", "), ".", call. = FALSE)
     }
@@ -109,16 +126,20 @@ mpsg_control <- function(preset = c("default", "paper"), alpha = seq(0.1, 0.9, b
     }
     .check_number(window, "window", min = 0)
     .check_number(max_ext, "max_ext", min = 0)
-    if (!is.logical(empty_guard) || length(empty_guard) != 1 || is.na(empty_guard)) {
-      stop("'empty_guard' must be TRUE or FALSE.", call. = FALSE)
+    for (x in list(list(empty_guard, "empty_guard"), list(alpha_screening, "alpha_screening"))) {
+      if (!is.logical(x[[1]]) || length(x[[1]]) != 1 || is.na(x[[1]])) {
+        stop("'", x[[2]], "' must be TRUE or FALSE.", call. = FALSE)
+      }
     }
     out$explore_tol <- explore_tol
     out$refine_tol <- refine_tol
     out$window <- window
     out$empty_guard <- empty_guard
     out$max_ext <- as.integer(max_ext)
+    out$alpha_screening <- alpha_screening
     out$engine <- .v2_control(explore = explore_tol, refine = refine_tol, max_iter = max_iter, rule = "loc",
-                              empty_guard = empty_guard, window = window, max_ext = max_ext)
+                              empty_guard = empty_guard, window = window, max_ext = max_ext,
+                              alpha_screening = alpha_screening)
   }
   structure(out, class = "mpsg_control")
 }
@@ -138,7 +159,7 @@ print.mpsg_control <- function(x, ...) {
     cat("  Exploration tolerances: ", paste(format(x$explore_tol), collapse = " / "),
         "; refinement tolerances: ", paste(format(x$refine_tol), collapse = " / "), "\n", sep = "")
     cat("  max_iter = ", x$max_iter, ", window = ", format(x$window), ", empty_guard = ", x$empty_guard,
-        ", max_ext = ", x$max_ext, "\n", sep = "")
+        ", max_ext = ", x$max_ext, ", alpha_screening = ", x$alpha_screening, "\n", sep = "")
   }
   invisible(x)
 }

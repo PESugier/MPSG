@@ -1,4 +1,4 @@
-# MPSG computation engine (internal, step 6)
+# MPSG computation engine of the settings of the paper (internal)
 #
 # This engine fits the same model as the legacy functions
 # (f_selec_mod_metapsg_gv*), with the following options:
@@ -10,13 +10,13 @@
 #   - safeguards on rho and choice of the scale of the dual stopping threshold;
 #   - preset "paper", which reproduces exactly the procedure of Sugier et al.
 #     (2025) (cold starts, single pass, tolerances 1e-3 / 1e-2).
-# Nothing here is exported yet: the user interface (mpsg(), documentation) comes
-# at a later step, once the default values are fixed by the experiments.
+# Nothing here is exported: the user interface calls this engine with the
+# settings of the paper (mpsg_control(preset = "paper")).
 
 
 # Control parameters ------------------------------------------------------------
 
-# preset = "default": provisional defaults, to be fixed after experiment E1
+# preset = "default": two-step procedure with warm starts
 #                     (lambda_max = "kkt": exact top of the grid, see .lambda_max_kkt).
 # preset = "paper"  : procedure of the paper. Any argument given explicitly
 #                     overrides the preset.

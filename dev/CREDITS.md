@@ -9,6 +9,7 @@ write the "References" sections of the documentation and of the vignette.
 |---|---|---|---|---|
 | stats, utils, parallel | computations, parallelism of the engines and of the legacy functions | Imports | part of R (GPL-2 \| GPL-3) | no constraint |
 | testthat | tests | Suggests | MIT | no constraint |
+| ggplot2 | plots (`plot.mpsg_fit`); checked with `requireNamespace()`, with a clear error message if missing | Suggests | MIT | no constraint; Wickham H (2016). *ggplot2: Elegant Graphics for Data Analysis*. Springer-Verlag New York. |
 
 foreach (Apache License 2.0) and doParallel (GPL-2), used by the legacy
 functions up to version 1.1.9000, are no longer dependencies: the legacy
@@ -30,6 +31,14 @@ No code is copied from other packages.
 | Exact threshold of nullity of a group (a group is zero if and only if lambda >= lambda_max,g(alpha)), used by the group-wise engine to skip null groups and to set the top of the grid | `.v2_prep_group`, `.v2_fit` | Simon N, Friedman J, Hastie T, Tibshirani R (2013). A sparse-group lasso. *Journal of Computational and Graphical Statistics*, 22(2), 231-245. |
 | Least squares approximation and information criterion | MIC | Wang H, Leng C (2007). Unified lasso estimation by least squares approximation. *JASA*, 102(479), 1039-1048. He Q, Zhang HH, Avery CL, Lin DY (2016). Sparse meta-analysis with high-dimensional data. *Biostatistics*, 17(2), 205-220. |
 | Adaptive weights | `f_weight_*_per_group` | Zou H (2006). The adaptive lasso and its oracle properties. *JASA*, 101(476), 1418-1429. |
+
+Colours of the plots: two colours of the colour-blind safe palette of Okabe M,
+Ito K (2008), *Color Universal Design (CUD): how to make figures and
+presentations that are friendly to colorblind people*
+(https://jfly.uni-koeln.de/color/), the viridis scale of ggplot2 (Garnier S
+et al., viridis, MIT) and the ColorBrewer palette "Dark2" of ggplot2 (Brewer CA,
+https://colorbrewer2.org, Apache License 2.0). The placement of the labels of the Manhattan plot
+(greedy placement on rows, without overlap) is written for MPSG (no ggrepel).
 
 The eigen-decomposition used for the update of B is standard linear algebra
 (no citation needed). So are the detection of exact blocks of a covariance

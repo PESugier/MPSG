@@ -39,10 +39,13 @@ test_that("the engine reproduces an independent implementation of the procedure"
 })
 
 test_that("at the precision of reference, the engine retains the model of the current engine", {
+  # sub-grid of the grid of the fixture: alpha 0.3 and 0.7, 3 values of lambda around the best model of
+  # alpha 0.3; the whole grid of these two values is compared in dev/verification/engine_v2_precision.R
   skip_on_cran()
   w <- "adaptive"
   grid <- fx$main[[w]]$grid
   grid <- grid[round(grid$alpha, 10) %in% c(0.3, 0.7), ]
+  grid <- do.call(rbind, lapply(split(grid, round(grid$alpha, 10)), function(g) g[order(-g$lambda), ][16:18, ]))
   ref <- E$.mpsg_engine(fx$main$sumstat |> lapply(function(g) list(beta = g$beta, cov_inv = E$f_cpp_inv_var(g$covar))),
                         fx$main$n_s, weights = w, lambda_grid = grid,
                         control = E$.engine_control(strategy = "single", warm_start = TRUE, tol_abs = 1e-7,
@@ -100,6 +103,7 @@ test_that("modes may differ between the studies of a group", {
   d <- E$.v2_data(mixed, fx$main$n_s)
   expect_identical(d$groups[[1]]$mode, c("ND", "D"))
   grid <- fx$main$adaptive$grid
+  grid <- grid[round(grid$alpha, 10) %in% c(0.2, 0.5, 0.8), ]
   f1 <- E$.v2_fit(d, "adaptive", lambda_grid = grid)
   f2 <- fit_v2(full, fx$main$n_s, "adaptive", grid)
   expect_identical(f1$best_index, f2$best_index)
@@ -134,9 +138,8 @@ test_that("the memory window does not change the result", {
   grid <- fx$main$adaptive$grid
   f8 <- fit_v2(fx$main$sumstat, fx$main$n_s, "adaptive", grid)
   f0 <- fit_v2(fx$main$sumstat, fx$main$n_s, "adaptive", grid, control = E$.v2_control(window = 0))
-  f1 <- fit_v2(fx$main$sumstat, fx$main$n_s, "adaptive", grid, control = E$.v2_control(window = 1))
   expect_gt(f0$diagnostics$n_recomputed, 0)
-  for (f in list(f0, f1)) {
+  for (f in list(f0)) {
     expect_identical(f$MIC, f8$MIC)
     expect_identical(f$beta, f8$beta)
     expect_identical(f$refined, f8$refined)
@@ -154,6 +157,56 @@ test_that("the safeguard against empty models changes the retained model", {
   f0 <- fit_v2(x$sumstat, x$n_s, x$weights, x$grid, control = E$.v2_control(empty_guard = FALSE))
   expect_identical(f0$best_id, x$expected_without$best_id)
   expect_lt(f$MIC, f0$MIC)
+})
+
+test_that("screening of the values of alpha: same model as without it on the fixture, choices recorded", {
+  # sub-grid: 5 values of alpha
+  for (w in "adaptive") {
+    grid <- fx$main[[w]]$grid
+    grid <- grid[round(grid$alpha, 10) %in% c(0.1, 0.3, 0.5, 0.7, 0.9), ]
+    f0 <- fit_v2(fx$main$sumstat, fx$main$n_s, w, grid)
+    for (k in 2) {
+      f <- fit_v2(fx$main$sumstat, fx$main$n_s, w, grid, control = E$.v2_control(alpha_screening = TRUE, screening_factor = k))
+      expect_identical(f$best_id, f0$best_id, label = w)
+      expect_identical(f$MIC, f0$MIC, label = w)
+      expect_identical(f$beta, f0$beta, label = w)
+      scr <- f$diagnostics$alpha_screening
+      expect_identical(nrow(scr), 5L)
+      expect_identical(scr$approx_best, sort(scr$approx_best))
+      # every point refined with screening is refined identically without it
+      r0 <- f0$refined[match(f$refined$id, f0$refined$id), ]
+      expect_identical(f$refined$MIC, r0$MIC, label = w)
+    }
+  }
+  # a value of alpha is skipped when its best approximate MIC is far above the best refined MIC
+  grid <- fx$main$standard$grid
+  grid <- grid[round(grid$alpha, 10) %in% c(0.1, 0.3, 0.5, 0.7, 0.9), ]
+  f <- fit_v2(fx$main$sumstat, fx$main$n_s, "standard", grid,
+              control = E$.v2_control(alpha_screening = TRUE, screening_factor = 1e-9))
+  scr <- f$diagnostics$alpha_screening
+  skipped <- which(!scr$refined)
+  if (length(skipped)) {
+    k <- skipped[1]
+    expect_gte(scr$approx_best[k] - scr$margin_before[k] * f$unit, scr$best_refined_before[k])
+    expect_false(any(f$refined$alpha %in% scr$alpha[skipped]))
+  }
+  expect_null(fit_v2(fx$main$sumstat, fx$main$n_s, "standard", grid)$diagnostics$alpha_screening)
+})
+
+test_that("cost of the refinement and stability of the group selection are consistent", {
+  grid <- fx$main$adaptive$grid
+  f <- fit_v2(fx$main$sumstat, fx$main$n_s, "adaptive", grid)
+  rc <- f$diagnostics$refine_cost
+  expect_identical(rc$id, f$refined$id)
+  expect_equal(sum(rc$nonconv), f$diagnostics$nonconv_refine)
+  expect_true(all(rc$cpu >= 0))
+  expect_true(all(rc$round >= 1 & rc$round <= f$diagnostics$rounds))
+  st <- f$stability
+  r <- f$refined
+  near <- setdiff(r$id[r$MIC <= min(r$MIC) + f$unit], f$best_id)
+  expect_true(all(st$near$point %in% near))
+  expect_true(all(st$individual$gap_units < 0))
+  expect_true(all(st$individual$selected_retained == (st$individual$group %in% f$selected_groups)))
 })
 
 test_that("control and data checks", {

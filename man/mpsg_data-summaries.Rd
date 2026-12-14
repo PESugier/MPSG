@@ -36,7 +36,9 @@ or one group.
 }
 \details{
 The columns of the complete table are: \code{group}, \code{study}, \code{m} (number of
-variables of the group), \code{mode} (\code{"ND"} or \code{"D"}), \code{n_blocks} and
+variables of the group), \code{chr}, \code{start} and \code{end} (chromosome and first and
+last positions of the group, only if they were given), \code{mode} (\code{"ND"} or
+\code{"D"}), \code{n_blocks} and
 \code{largest_block} (blocks used in the computation, mode ND only),
 \code{user_blocks} (blocks set with \code{\link[=set_blocks]{set_blocks()}}), \code{regularized} (1\% of the
 diagonal added to the covariance), \code{Q}, \code{threshold}, \code{p_value} and \code{pass}

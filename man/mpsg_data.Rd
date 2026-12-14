@@ -55,16 +55,31 @@ of the method is done here.
 \itemize{
 \item a data frame in \strong{long format}, one row per variable and study, with
 the columns \code{variable}, \code{group}, \code{study}, \code{beta}, \code{se} and, optionally,
-\code{position} (order of the variables within a group); or
+\code{chr} (chromosome) and \code{pos} (position in base pairs); or
 \item a list in \strong{wide format} with the elements \code{beta} and \code{se} (numeric
 matrices, one row per variable and one column per study, the columns
 named by the studies and the rows by the variables), \code{group} (vector
-giving the group of each row) and, optionally, \code{position}.
+giving the group of each row) and, optionally, \code{chr} and \code{pos} (vectors,
+one value per row).
 }
 
 The format is recognised automatically. A variable is identified by its
-group and its name. The variables of a group are ordered by \code{position} if
-it is given, otherwise in the order in which they first appear.
+group and its name. Studies without names (wide format without column
+names) are called \code{study_1}, \code{study_2}, ...
+}
+
+\section{Chromosome and position}{
+
+\code{chr} and \code{pos} are optional, but must be given together and for all the
+variables. \code{pos} must contain positive whole numbers; \code{chr} may be given as
+numbers or as text (\code{"1"}, \code{"chr1"} and \code{1} are the same chromosome; \code{"X"},
+\code{"Y"}, \code{"MT"} are accepted). A variable must have the same chromosome and
+position in all the studies. When they are given, the variables of a group
+are ordered by position, the chromosome of the group and its first and last
+positions are deduced from its variables (with a warning if a group has
+variables on several chromosomes), and the Manhattan plot of
+\code{\link[=plot.mpsg_fit]{plot.mpsg_fit()}} uses a genomic axis. Otherwise the variables of a group
+are kept in the order in which they first appear.
 }
 
 \section{Correlations between the estimates}{
@@ -79,7 +94,7 @@ estimates themselves, not a reference panel of correlations between the
 variables.
 
 \code{cov} (or \code{cor}) is a list with one element per study, named by the
-studies; each element is a list with one element per group, named by the
+studies (or, without names, in the order of the studies); each element is a list with one element per group, named by the
 groups, giving either a matrix or the path of an \code{.rds} file containing the
 matrix. Each matrix must have its rows and columns named by the variables;
 it may contain other variables, which are ignored. Files are read when
@@ -109,7 +124,7 @@ with a warning listing them (see \code{removed} in the object).
 warning is given if the relative difference exceeds \code{1e-3} (the
 covariances are used).
 \item When a covariance matrix cannot be inverted, 1\% of its diagonal is added
-to its diagonal, with a warning.
+to its diagonal, with a warning listing the groups concerned.
 }
 }
 
@@ -135,7 +150,9 @@ correlations (for instance by \code{\link[=set_blocks]{set_blocks()}}). For each
 if it had to be). Under the null hypothesis of no association of the group
 with the study, \code{Q_s(g)} follows a chi-squared distribution with \code{m_g}
 degrees of freedom; the threshold is its quantile 0.95. \code{\link[=mpsg_fit]{mpsg_fit()}}
-applies the filter to the groups selected by MPSG.
+applies the filter to the groups selected by MPSG. The covariance used for
+\code{Q_s(g)} (column \code{basis}) is the one given (\code{"as_given"}), its regularized
+version (\code{"regularized"}) or the diagonal of the variances (\code{"diagonal"}).
 }
 
 \examples{

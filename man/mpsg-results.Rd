@@ -5,11 +5,12 @@
 \alias{selected_groups}
 \alias{selected_variables}
 \alias{adhoc_details}
-\alias{uncertain_groups}
+\alias{unstable_groups}
 \alias{selected_groups.mpsg_fit}
 \alias{selected_variables.mpsg_fit}
 \alias{adhoc_details.mpsg_fit}
-\alias{uncertain_groups.mpsg_fit}
+\alias{print.mpsg_adhoc_table}
+\alias{unstable_groups.mpsg_fit}
 \title{Groups and variables selected}
 \usage{
 selected_groups(fit, ...)
@@ -18,53 +19,64 @@ selected_variables(fit, ...)
 
 adhoc_details(fit, ...)
 
-uncertain_groups(fit, ...)
+unstable_groups(fit, ...)
 
-\method{selected_groups}{mpsg_fit}(fit, layer = NULL, ...)
+\method{selected_groups}{mpsg_fit}(fit, adhoc = TRUE, ...)
 
-\method{selected_variables}{mpsg_fit}(fit, group = NULL, layer = NULL, ...)
+\method{selected_variables}{mpsg_fit}(fit, group = NULL, adhoc = TRUE, ...)
 
 \method{adhoc_details}{mpsg_fit}(fit, all = FALSE, ...)
 
-\method{uncertain_groups}{mpsg_fit}(fit, ...)
+\method{print}{mpsg_adhoc_table}(x, ...)
+
+\method{unstable_groups}{mpsg_fit}(fit, ...)
 }
 \arguments{
 \item{fit}{An object of class \code{"mpsg_fit"}.}
 
 \item{...}{Not used.}
 
-\item{layer}{\code{"adhoc"} (layer 2, after the ad hoc filter) or \code{"mpsg"}
-(layer 1, selection of MPSG). By default, layer 2 if the filter was
-applied, layer 1 otherwise.}
+\item{adhoc}{\code{TRUE} (after the ad hoc filter) or \code{FALSE} (selection of MPSG
+alone, before the filter). The default is \code{TRUE} when the filter was
+applied by \code{\link[=mpsg_fit]{mpsg_fit()}}, \code{FALSE} otherwise.}
 
-\item{group}{\code{NULL} (all the selected groups) or the name of a group.}
+\item{group}{\code{NULL} (all the selected groups) or names of groups.}
 
 \item{all}{For \code{adhoc_details()}: \code{FALSE} (default) for the groups
 selected by MPSG, \code{TRUE} for all the groups.}
+
+\item{x}{A table returned by \code{adhoc_details()}.}
 }
 \value{
-\code{selected_groups()} and \code{uncertain_groups()}: a character vector of
-names of groups. \code{selected_variables()}: a data frame with the columns
-\code{group}, \code{variable}, \code{position} (position of the variable in its group)
-and one column per study (penalized estimates). \code{adhoc_details()}: a data
-frame with the columns \code{group}, \code{study}, \code{m} (number of variables), \code{Q},
-\code{threshold}, \code{p_value}, \code{pass} (\code{Q >= threshold}), \code{basis} (\code{"full"},
-\code{"regularized"} or \code{"diagonal"} covariance used for \code{Q}) and \code{kept}
-(the group passes in every study).
+\code{selected_groups()}: a character vector of names of groups.
+\code{selected_variables()}: a data frame with the columns \code{group}, \code{variable},
+\code{index_in_group} (rank of the variable in its group), \code{chr} and \code{pos} (if
+they were given to \code{\link[=mpsg_data]{mpsg_data()}}) and one column \verb{coef_<study>} per study
+(penalized estimates). \code{adhoc_details()}: a data frame with the columns
+\code{group}, \code{study}, \code{m} (number of variables), \code{Q}, \code{threshold}, \code{p_value},
+\code{pass} (\code{Q >= threshold}), \code{basis} (covariance used for \code{Q}: \code{"as_given"},
+\code{"regularized"} or \code{"diagonal"}) and \code{kept} (the group passes in every
+study); p-values below the smallest positive number are 0 and printed as
+\code{"< 1e-300"}. \code{unstable_groups()}: a data frame with one row per group and
+check, with the columns \code{group}, \code{status} (in the retained model:
+\code{"selected"} or \code{"not selected"}), \code{check} (\code{"near-equivalent models"} or
+\code{"best individual fit"}), \code{status_elsewhere} and \code{passes_adhoc} (the group
+passes the ad hoc filter; \code{NA} if the filter was not applied).
 }
 \description{
 Accessor functions for the results of \code{\link[=mpsg_fit]{mpsg_fit()}}.
 \itemize{
 \item \code{selected_groups()}: names of the groups selected, after the ad hoc
-filter (\code{layer = "adhoc"}, layer 2, the default when the filter was
-applied) or by MPSG alone (\code{layer = "mpsg"}, layer 1).
+filter (\code{adhoc = TRUE}, the default when the filter was applied) or by
+MPSG alone (\code{adhoc = FALSE}).
 \item \code{selected_variables()}: variables selected in the selected groups (of
-all groups, or of one group), with their penalized estimates in each
-study.
+all of them, or of the groups given), with their penalized estimates in
+each study.
 \item \code{adhoc_details()}: statistics of the ad hoc filter for the groups
 selected by MPSG (or all groups), one row per group and study.
-\item \code{uncertain_groups()}: groups selected by a model whose MIC is within one
-unit of the best one, but not by the model retained.
+\item \code{unstable_groups()}: groups whose status (selected or not) would change
+with a near-equivalent model or with their best individual fit (see the
+section \emph{Stability of the group selection} of \code{\link[=mpsg_fit]{mpsg_fit()}}).
 }
 }
 \examples{
@@ -76,11 +88,12 @@ dat <- mpsg_data(list(beta = beta, se = se, group = rep(paste0("G", 1:6), each =
                  n = c(S1 = 2000, S2 = 2000))
 fit <- mpsg_fit(dat, control = mpsg_control(alpha = c(0.3, 0.7), nlambda = 10))
 selected_groups(fit)
-selected_groups(fit, layer = "mpsg")
+selected_groups(fit, adhoc = FALSE)
+selected_variables(fit)
 selected_variables(fit, group = "G1")
 adhoc_details(fit)
-uncertain_groups(fit)
+unstable_groups(fit)
 }
 \seealso{
-\code{\link[=mpsg_fit]{mpsg_fit()}}, \code{\link[=coef.mpsg_fit]{coef.mpsg_fit()}}.
+\code{\link[=mpsg_fit]{mpsg_fit()}}, \code{\link[=coef.mpsg_fit]{coef.mpsg_fit()}}, \code{\link[=plot.mpsg_fit]{plot.mpsg_fit()}}.
 }

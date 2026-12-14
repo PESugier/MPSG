@@ -79,7 +79,7 @@ test_that("modes are chosen per group and study; missing correlations give mode 
   cv$S2$G3[1, 2] <- cv$S2$G3[2, 1] <- NA
   expect_warning(d <- mpsg_data(x$long, n = x$n, cov = cv), "Correlations missing")
   expect_identical(c(d$pairs$G2$S1$mode, d$pairs$G2$S2$mode, d$pairs$G3$S2$mode), c("D", "ND", "D"))
-  expect_identical(d$adhoc$basis[d$adhoc$group == "G2"], c("diagonal", "full"))
+  expect_identical(d$adhoc$basis[d$adhoc$group == "G2"], c("diagonal", "as_given"))
   expect_true(all(c("G2", "G3") %in% d$warnings$group[d$warnings$type == "incomplete"]))
   # mode = "diag"
   d <- mpsg_data(x$long, n = x$n, cov = x$cov, mode = "diag")
@@ -96,16 +96,62 @@ test_that("variables absent from a study are removed, with a warning", {
   expect_identical(E$.pair_cov(d$pairs$G2$S1), unname(x$cov$S1$G2[-3, -3]))
 })
 
-test_that("variables are ordered by position if given, otherwise in the order of entry", {
+test_that("chromosome and position: checks, order of the variables, location of the groups", {
   long <- x$long
-  long$position <- as.integer(sub(".*_v", "", long$variable))
-  long$position[long$group == "G1"] <- 7L - long$position[long$group == "G1"]
+  k <- as.integer(sub(".*_v", "", long$variable))
+  g <- as.integer(sub("G(.*)_v.*", "\\1", long$variable))
+  long$chr <- ifelse(g <= 2, "chr1", "2")
+  long$pos <- 1e6 * g + 100 * k
+  long$pos[long$group == "G1"] <- 1e6 + 100 * (7L - k[long$group == "G1"])
   d <- mpsg_data(long, n = x$n, cov = x$cov)
   expect_identical(d$variables$G1, paste0("G1_v", 6:1))
   expect_identical(d$variables$G2, paste0("G2_v", 1:6))
   expect_identical(E$.pair_cov(d$pairs$G1$S1), unname(x$cov$S1$G1[6:1, 6:1]))
+  expect_identical(d$chr$G1, rep("1", 6))
+  expect_identical(d$location$chr, c("1", "1", "2", "2"))
+  expect_identical(d$location$start[3], 3e6 + 100)
+  expect_identical(d$location$end[3], 3e6 + 600)
+  tb <- as.data.frame(summary(d))
+  expect_identical(names(tb)[4:6], c("chr", "start", "end"))
+  expect_output(print(group_info(d, "G3")), "Chromosome 2, positions 3,000,100 to 3,000,600")
+  # without positions: order of entry
   d0 <- mpsg_data(x$long[c(6:1, 7:48), ], n = x$n)
   expect_identical(d0$variables$G1, paste0("G1_v", 6:1))
+  expect_null(d0$chr)
+  # wide format
+  l1 <- long[long$study == "S1", ]
+  l2 <- long[long$study == "S2", ]
+  wide <- list(beta = cbind(S1 = l1$beta, S2 = l2$beta), se = cbind(S1 = l1$se, S2 = l2$se), group = l1$group,
+               chr = l1$chr, pos = l1$pos)
+  rownames(wide$beta) <- rownames(wide$se) <- l1$variable
+  dw <- mpsg_data(wide, n = x$n, cov = x$cov)
+  for (k in c("variables", "beta", "chr", "pos", "location", "adhoc")) expect_identical(dw[[k]], d[[k]], label = k)
+  # checks
+  bad <- long
+  bad$pos[bad$variable == "G2_v2" & bad$study == "S2"] <- 5
+  expect_error(mpsg_data(bad, n = x$n), "different 'chr' or 'pos'")
+  bad <- long
+  bad$pos[1] <- 10.5
+  expect_error(mpsg_data(bad, n = x$n), "positive whole numbers")
+  bad <- long
+  bad$pos <- NULL
+  expect_error(mpsg_data(bad, n = x$n), "both 'chr' and 'pos'")
+  multi <- long
+  multi$chr[multi$variable == "G4_v1"] <- "X"
+  expect_warning(dm <- mpsg_data(multi, n = x$n), "several chromosomes: G4")
+  expect_identical(dm$location$chr[4], "2,X")
+})
+
+test_that("studies without names are called study_1, study_2, ...; lists without names follow their order", {
+  l1 <- x$long[x$long$study == "S1", ]
+  l2 <- x$long[x$long$study == "S2", ]
+  wide <- list(beta = cbind(l1$beta, l2$beta), se = cbind(l1$se, l2$se), group = l1$group)
+  rownames(wide$beta) <- rownames(wide$se) <- l1$variable
+  d <- mpsg_data(wide, n = c(2000, 2500), cov = unname(x$cov))
+  expect_identical(d$studies, c("study_1", "study_2"))
+  expect_identical(d$pairs$G1$study_2$mode, "ND")
+  f <- mpsg_fit(d, control = small_ctrl)
+  expect_identical(grep("^coef_", names(selected_variables(f)), value = TRUE), c("coef_study_1", "coef_study_2"))
 })
 
 test_that("se differing from the covariance and non-invertible covariances are reported", {
@@ -118,10 +164,20 @@ test_that("se differing from the covariance and non-invertible covariances are r
   V[, 2] <- V[, 1]
   V[2, ] <- V[1, ]                                    # two identical variables: not invertible
   cv$S2$G3 <- V
+  cv$S1$G3 <- V
   ws <- character(0)
   d <- withCallingHandlers(mpsg_data(x$long, n = x$n, cov = cv),
                            warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
-  expect_true(any(grepl("not invertible: 1% of their diagonal added", ws)))
+  expect_true(any(ws == "Covariance not invertible, diagonal increased by 1%: G3 (both studies)"))
+  expect_false(any(grepl("diagonal increased", capture.output(print(group_info(d, "G3"))))))
+  expect_output(print(group_info(d, "G3")), "covariance regularized")
+  cv$S1$G3 <- x$cov$S1$G3
+  cv$S2$G1 <- cv$S2$G3
+  dimnames(cv$S2$G1) <- dimnames(x$cov$S2$G1)
+  ws <- character(0)
+  d <- withCallingHandlers(mpsg_data(x$long, n = x$n, cov = cv),
+                           warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
+  expect_true(any(grepl("diagonal increased by 1%: G1, G3 \\(S2\\)$", ws)))
   p <- d$pairs$G3$S2
   expect_true(p$lazy$ridge)
   V0 <- unname(V)
@@ -225,7 +281,8 @@ test_that("mpsg_fit gives the result of the engine on the same data", {
     expect_identical(f$MIC, ref$MIC, label = w)
     expect_identical(unname(lapply(f$coefficients, unname)), unname(lapply(ref$beta, unname)), label = w)
     expect_identical(f$selected$mpsg, d$groups[ref$selected_groups], label = w)
-    expect_identical(f$uncertain, d$groups[ref$uncertain_groups], label = w)
+    expect_identical(f$stability$near$group, d$groups[ref$stability$near$group], label = w)
+    expect_identical(f$stability$individual$group, d$groups[ref$stability$individual$group], label = w)
     expect_identical(f$path, ref$path, label = w)
   }
   # default grid of mpsg_control(): 9 alpha, 30 lambda
@@ -257,31 +314,104 @@ test_that("accessor functions read both layers", {
   f <- mpsg_fit(d, control = small_ctrl)
   expect_s3_class(f, "mpsg_fit")
   expect_identical(f$model, "group-variable")
-  expect_true("G1" %in% selected_groups(f, layer = "mpsg"))
-  expect_true(all(selected_groups(f) %in% selected_groups(f, layer = "mpsg")))
+  expect_true("G1" %in% selected_groups(f, adhoc = FALSE))
+  expect_true(all(selected_groups(f) %in% selected_groups(f, adhoc = FALSE)))
+  expect_identical(selected_groups(f, adhoc = TRUE), selected_groups(f))
   a <- adhoc_details(f)
-  expect_identical(unique(a$group), selected_groups(f, layer = "mpsg"))
+  expect_identical(unique(a$group), selected_groups(f, adhoc = FALSE))
   expect_identical(unique(a$group[a$kept]), selected_groups(f))
   expect_identical(names(a), c("group", "study", "m", "Q", "threshold", "p_value", "pass", "basis", "kept"))
   expect_identical(nrow(adhoc_details(f, all = TRUE)), 8L)
   sv <- selected_variables(f)
-  expect_identical(names(sv), c("group", "variable", "position", "S1", "S2"))
+  expect_identical(names(sv), c("group", "variable", "index_in_group", "coef_S1", "coef_S2"))
   b <- coef(f)
   expect_identical(names(b), d$groups)
   expect_identical(sv$variable, unlist(lapply(selected_groups(f), function(g) rownames(b[[g]])[rowSums(b[[g]] != 0) > 0]),
                                        use.names = FALSE))
-  expect_equal(as.matrix(sv[sv$group == "G1", c("S1", "S2")]),
+  expect_equal(as.matrix(sv[sv$group == "G1", c("coef_S1", "coef_S2")]),
                b$G1[rowSums(b$G1 != 0) > 0, , drop = FALSE], ignore_attr = TRUE)
-  expect_identical(nrow(selected_variables(f, group = "G4", layer = "mpsg")), sum(rowSums(b$G4 != 0) > 0))
-  expect_type(uncertain_groups(f), "character")
+  sv0 <- selected_variables(f, adhoc = FALSE)
+  expect_identical(unique(sv0$group), selected_groups(f, adhoc = FALSE))
+  expect_identical(nrow(selected_variables(f, group = "G4", adhoc = FALSE)), sum(rowSums(b$G4 != 0) > 0))
+  expect_identical(selected_variables(f, group = c("G1", "G4"), adhoc = FALSE), sv0[sv0$group %in% c("G1", "G4"), ],
+                   ignore_attr = TRUE)
+  expect_error(selected_variables(f, group = "G9"), "Unknown group")
+  u <- unstable_groups(f)
+  expect_identical(names(u), c("group", "status", "check", "status_elsewhere", "passes_adhoc"))
   expect_output(print(f), "Layer 1 - MPSG selection")
-  expect_output(print(f), "within 1 variable of the best MIC")
-  expect_output(print(summary(f)), "Combination diagnostic")
+  expect_output(print(f), "Layer 2 - ad hoc filter: [0-9]+ groups? and [0-9]+ variables? kept")
+  expect_output(print(f), "Group selection: ")
+  expect_output(print(f), "Details: selected_groups\\(fit\\), selected_variables\\(fit\\), summary\\(fit\\)")
+  expect_output(print(summary(f)), "Stability of the group selection \\(indicative\\)")
+  expect_output(print(summary(f)), "of [0-9,]+ group fits \\(refinement\\) \\(see \\?mpsg_control\\)")
   f0 <- mpsg_fit(d, adhoc = FALSE, control = small_ctrl)
-  expect_identical(selected_groups(f0), selected_groups(f, layer = "mpsg"))
-  expect_error(selected_groups(f0, layer = "adhoc"), "not applied")
+  expect_identical(selected_groups(f0), selected_groups(f, adhoc = FALSE))
+  expect_error(selected_groups(f0, adhoc = TRUE), "not applied")
+  expect_true(all(is.na(unstable_groups(f0)$passes_adhoc)))
   expect_output(print(f0), "not applied")
   expect_error(mpsg_fit(d, model = "other"))
+})
+
+test_that("stability of the group selection: both checks, as computed from the refined points", {
+  d <- mpsg_data(x$long, n = x$n, cov = x$cov)
+  f <- mpsg_fit(d, control = small_ctrl)
+  r <- f$refined
+  near_ids <- setdiff(r$id[r$MIC <= min(r$MIC) + f$unit], f$diagnostics$best_id)
+  expect_true(all(f$stability$near$point %in% near_ids))
+  expect_true(all(f$stability$near$gap_units <= 1 & f$stability$near$gap_units >= 0))
+  expect_true(all(f$stability$individual$gap_units < 0))
+  u <- unstable_groups(f)
+  st <- f$stability
+  expect_setequal(u$group[u$check == "near-equivalent models"], unique(st$near$group))
+  ind <- st$individual
+  expect_setequal(u$group[u$check == "best individual fit"], ind$group[ind$selected_retained != ind$selected_elsewhere])
+  k <- length(unique(st$near$group))
+  expect_output(print(f), if (k) sprintf("Group selection: %d groups? depends? on the choice", k)
+                          else "Group selection: stable \\(no near-equivalent model changes it\\)")
+  # a constructed object: one group changes with a near-equivalent model, another one only in its variables
+  f2 <- f
+  f2$stability$near <- data.frame(group = "G3", point = "p1", selected_retained = FALSE, selected_elsewhere = TRUE,
+                                  gap_units = 0.5)
+  f2$stability$individual <- data.frame(group = c("G1", "G2"), point = "p2", selected_retained = c(TRUE, TRUE),
+                                        selected_elsewhere = c(TRUE, FALSE), variables_differ = TRUE, gap_units = -1)
+  out <- capture.output(print(summary(f2)))
+  expect_true(any(grepl("G3: not selected in the retained model, selected with a near-equivalent model", out)))
+  expect_true(any(grepl("G2: selected in the retained model, not selected with its best individual fit", out)))
+  expect_true(any(grepl("selected variables differ for 1 group \\(G1\\)", out)))
+  expect_output(print(f2), "Group selection: 1 group depends on the choice between near-equivalent models")
+  expect_false(any(grepl("units", out)))
+})
+
+test_that("display: p-values below 1e-300, Q with one decimal, many groups removed", {
+  d <- mpsg_data(x$long, n = x$n, cov = x$cov)
+  f <- mpsg_fit(d, control = small_ctrl)
+  f$adhoc_table$p_value[1] <- 0
+  f$selected$mpsg <- unique(c("G1", f$selected$mpsg))
+  expect_output(print(adhoc_details(f)), "< 1e-300")
+  expect_identical(adhoc_details(f)$p_value[1], 0)
+  tb <- capture.output(print(summary(f)))
+  q <- round(f$adhoc_table$Q[1], 1)
+  expect_true(any(grepl(format(q, nsmall = 1), tb, fixed = TRUE)))
+  g <- paste0("X", 1:12)
+  f$selected <- list(mpsg = g, adhoc = character(0))
+  f$coefficients[g] <- list(matrix(1, 1, 2))
+  expect_output(print(f), "12 groups removed \\(X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, \\.\\.\\. \\(12 in all\\)\\)")
+})
+
+test_that("screening of the values of alpha: same model on small data, reported by summary()", {
+  d <- mpsg_data(x$long, n = x$n, cov = x$cov)
+  ctrl <- mpsg_control(alpha = c(0.3, 0.5, 0.7), nlambda = 10)
+  f <- mpsg_fit(d, control = ctrl)
+  fs <- mpsg_fit(d, control = mpsg_control(alpha = c(0.3, 0.5, 0.7), nlambda = 10, alpha_screening = TRUE))
+  expect_false(mpsg_control()$alpha_screening)
+  expect_identical(fs$MIC, f$MIC)
+  expect_identical(fs$coefficients, f$coefficients)
+  scr <- fs$diagnostics$alpha_screening
+  expect_identical(nrow(scr), 3L)
+  expect_true(scr$refined[1])
+  expect_output(print(summary(fs)), "Screening of the values of alpha")
+  expect_error(mpsg_control(alpha_screening = NA), "TRUE or FALSE")
+  expect_warning(mpsg_control(preset = "paper", alpha_screening = TRUE), "Ignored")
 })
 
 test_that("summaries of the data", {

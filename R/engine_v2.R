@@ -25,7 +25,9 @@
 #     refined point of an alpha is its smallest lambda and lies within one unit
 #     of the best MIC, the grid of this alpha is extended below (same step in
 #     log scale, at most max_ext steps, while the MIC improves). The model is the
-#     best refined MIC.
+#     best refined MIC. Optionally (alpha_screening, off by default), the values
+#     of alpha are refined one at a time by increasing best approximate MIC, and
+#     the remaining ones are skipped once they cannot compete (see .v2_control).
 #
 # Data. For every group (m variables, S studies): the estimates (m x S) and, for
 # every study, either the covariance of the estimates (mode "ND": one block, or
@@ -56,14 +58,23 @@ NULL
 # rule = "loc": local rule, with the safeguard against empty models if
 # empty_guard = TRUE; rule = "all":
 # every point of the grid is refined (used to compare with reference solutions).
+# alpha_screening = TRUE (rule "loc" only): the values of alpha are refined one
+# at a time, by increasing best approximate MIC, and the remaining ones are
+# skipped as soon as the best approximate MIC of the next one exceeds the best
+# refined MIC by at least max(1, screening_factor * e) units, e being the largest
+# difference between refined and approximate MIC observed so far (in units).
 .v2_control <- function(explore = c(1e-2, 1e-1), refine = c(1e-4, 1e-3), max_iter = 1000L,
                         rule = c("loc", "all"), empty_guard = TRUE, window = 8, max_ext = 10L,
+                        alpha_screening = FALSE, screening_factor = 2,
                         rho = 1, mu = 10, t_inc = 2, t_dec = 2) {
   rule <- match.arg(rule)
   stopifnot(length(explore) == 2, all(explore > 0), length(refine) == 2, all(refine > 0),
-            max_iter >= 1, window >= 0, max_ext >= 0, rho > 0, mu > 0, t_inc > 1, t_dec > 1)
+            max_iter >= 1, window >= 0, max_ext >= 0, rho > 0, mu > 0, t_inc > 1, t_dec > 1,
+            is.logical(alpha_screening), length(alpha_screening) == 1, !is.na(alpha_screening),
+            is.numeric(screening_factor), length(screening_factor) == 1, screening_factor > 0)
   list(explore = explore, refine = refine, max_iter = as.integer(max_iter), rule = rule,
        empty_guard = isTRUE(empty_guard), window = window, max_ext = as.integer(max_ext),
+       alpha_screening = alpha_screening, screening_factor = screening_factor,
        admm = list(rho = rho, mu = mu, t_inc = t_inc, t_dec = t_dec, max_iter = as.integer(max_iter),
                    rho_min = 0, rho_max = Inf, rho_freeze_s0 = FALSE, dual_scale = "u"))
 }
@@ -481,11 +492,12 @@ NULL
   .v2_w_prune_alpha(st, prune)
   res <- vector("list", length(points))
   for (i in seq_along(points)) {
+    t_pt <- .v2_now()
     d <- points[[i]]
     act <- which(vapply(st$pgs, function(pg) d$lambda < pg$lmax[d$ai], logical(1)))
     n <- length(act)
     r <- list(ids = st$ids[act], contrib = numeric(n), sel = logical(n), nsel = integer(n),
-              conv = logical(n), iter = integer(n), recomputed = logical(n))
+              conv = logical(n), iter = integer(n), recomputed = logical(n), cpu = 0)
     zc <- list()
     full <- list()
     for (jj in seq_len(n)) {
@@ -511,9 +523,26 @@ NULL
     }
     st$refz[[d$id]] <- zc
     if (isTRUE(d$keep_full)) st$full[[d$id]] <- full
+    r$cpu <- .v2_now() - t_pt
     res[[i]] <- r
   }
   list(res = res, bytes = .v2_states_bytes(st), busy = .v2_now() - t0)
+}
+
+# Indices of the nonzero rows (selected variables) of groups at refined points.
+# req: list of list(id, group) (group: global index); returns, for every element
+# of req held by this worker, list(k = position in req, rows).
+.v2_w_support <- function(run_id, req) {
+  t0 <- .v2_now()
+  st <- .v2_store(run_id)
+  out <- list()
+  for (k in seq_along(req)) {
+    q <- req[[k]]
+    if (!(q$group %in% st$ids)) next
+    zc <- st$refz[[q$id]][[as.character(q$group)]]
+    out[[length(out) + 1L]] <- list(k = k, rows = if (is.null(zc)) integer(0) else zc$rows)
+  }
+  list(out = out, busy = .v2_now() - t0)
 }
 
 # Coefficients of the groups of this worker selected at point id
@@ -676,7 +705,7 @@ NULL
     for (d in descs[exact]) {
       cache[[d$id]] <- list(id = d$id, ai = d$ai, lambda = d$lambda, pos = d$pos, MIC = sum(mic0), exact = TRUE,
                             ids = integer(0), contrib = numeric(0), sel = logical(0), nsel = integer(0),
-                            nonconv = 0L, iter = 0)
+                            nonconv = 0L, iter = 0, cpu = 0, round = rounds)
     }
     todo <- descs[!exact]
     if (!length(todo)) return(invisible(NULL))
@@ -698,7 +727,8 @@ NULL
       cache[[d$id]] <- list(id = d$id, ai = d$ai, lambda = d$lambda, pos = d$pos,
                             MIC = sum(mic0) + sum(contrib - mic0[ids]), exact = FALSE, ids = ids,
                             contrib = contrib, sel = get("sel"), nsel = get("nsel"),
-                            nonconv = sum(!get("conv")), iter = sum(get("iter")))
+                            nonconv = sum(!get("conv")), iter = sum(get("iter")),
+                            cpu = sum(vapply(parts, `[[`, numeric(1), "cpu")), round = rounds)
     }
     invisible(NULL)
   }
@@ -708,48 +738,89 @@ NULL
          keep_full = pos == n_a[ai])
   }
   mic_of <- function(ai, pos) cache[[paste0("p", ord[[ai]][pos])]]$MIC
-  grid_ids <- function(rpos) unlist(lapply(seq_len(A), function(ai) paste0("p", ord[[ai]][rpos[[ai]]])))
+  grid_ids <- function(rpos) {
+    unlist(lapply(seq_len(A), function(ai) if (length(rpos[[ai]])) paste0("p", ord[[ai]][rpos[[ai]]])))
+  }
   rounds <- 0L
   n_guard <- 0L
   ext <- data.frame(alpha = numeric(0), steps = integer(0), improved = integer(0))
   ext_ids <- character(0)
   srch <- list()
+  screening <- NULL
   if (control$rule == "all") {
     descs <- lapply(order(seq_len(nrow(grid))), function(p) {
       ai <- match(grid$alpha[p], alpha)
       desc_grid(ai, match(p, ord[[ai]]))
     })
-    eval_points(descs)
     rounds <- 1L
+    eval_points(descs)
     ids <- paste0("p", seq_len(nrow(grid)))
     main_ids <- ids
   } else {
-    for (ai in seq_len(A)) {
+    # searches of one alpha (main, and the second search of the safeguard)
+    make_srch <- function(ai) {
+      out <- list()
       for (k in names(starts[[ai]])) {
         i <- starts[[ai]][[k]]
-        srch[[length(srch) + 1L]] <- list(ai = ai, kind = k, start = i, rpos = integer(0),
-                                          want = intersect((i - 1L):(i + 2L), seq_len(n_a[ai])))
-        if (k == "guard") n_guard <- n_guard + 1L
+        out[[length(out) + 1L]] <- list(ai = ai, kind = k, start = i, rpos = integer(0),
+                                        want = intersect((i - 1L):(i + 2L), seq_len(n_a[ai])))
+        if (k == "guard") n_guard <<- n_guard + 1L
       }
+      out
     }
-    repeat {
-      req <- list()
-      for (s in srch) for (pos in setdiff(s$want, s$rpos)) {
-        d <- desc_grid(s$ai, pos)
-        if (is.null(req[[d$id]])) req[[d$id]] <- d
+    # rounds of refinement until no search asks for a new point
+    run_rounds <- function(srch) {
+      repeat {
+        req <- list()
+        for (s in srch) for (pos in setdiff(s$want, s$rpos)) {
+          d <- desc_grid(s$ai, pos)
+          if (is.null(req[[d$id]])) req[[d$id]] <- d
+        }
+        if (!length(req)) break
+        rounds <<- rounds + 1L
+        eval_points(unname(req))
+        for (k in seq_along(srch)) {
+          s <- srch[[k]]
+          s$rpos <- sort(union(s$rpos, s$want))
+          mics <- vapply(s$rpos, function(q) mic_of(s$ai, q), numeric(1))
+          b <- s$rpos[which.min(mics)]
+          lo <- min(s$rpos)
+          hi <- max(s$rpos)
+          s$want <- c(if (b == lo && lo > 1L) lo - 1L, if (b == hi && hi < n_a[s$ai]) hi + 1L)
+          srch[[k]] <- s
+        }
       }
-      if (!length(req)) break
-      rounds <- rounds + 1L
-      eval_points(unname(req))
-      for (k in seq_along(srch)) {
-        s <- srch[[k]]
-        s$rpos <- sort(union(s$rpos, s$want))
-        mics <- vapply(s$rpos, function(q) mic_of(s$ai, q), numeric(1))
-        b <- s$rpos[which.min(mics)]
-        lo <- min(s$rpos)
-        hi <- max(s$rpos)
-        s$want <- c(if (b == lo && lo > 1L) lo - 1L, if (b == hi && hi < n_a[s$ai]) hi + 1L)
-        srch[[k]] <- s
+      srch
+    }
+    screening <- NULL
+    if (!isTRUE(control$alpha_screening)) {
+      srch <- run_rounds(unlist(lapply(seq_len(A), make_srch), recursive = FALSE))
+    } else {
+      # values of alpha refined one at a time, by increasing best approximate MIC
+      a_best <- vapply(seq_len(A), function(ai) min(approx[ord[[ai]]]), numeric(1))
+      a_order <- order(a_best)
+      screening <- data.frame(alpha = alpha[a_order], approx_best = a_best[a_order], rank = seq_len(A),
+                              refined = FALSE, best_refined_before = NA_real_, e_before = NA_real_,
+                              margin_before = NA_real_)
+      best_ref <- Inf
+      e_max <- 0
+      for (k in seq_len(A)) {
+        ai <- a_order[k]
+        if (k > 1L) {
+          margin <- max(1, control$screening_factor * e_max)
+          screening$best_refined_before[k] <- best_ref
+          screening$e_before[k] <- e_max
+          screening$margin_before[k] <- margin
+          if (a_best[ai] - margin * unit >= best_ref) break
+        }
+        s_ai <- run_rounds(make_srch(ai))
+        srch <- c(srch, s_ai)
+        screening$refined[k] <- TRUE
+        pos <- sort(unique(unlist(lapply(s_ai, `[[`, "rpos"))))
+        p <- ord[[ai]][pos]
+        mic_r <- vapply(paste0("p", p), function(id) cache[[id]]$MIC, numeric(1))
+        best_ref <- min(best_ref, mic_r)
+        e_max <- max(e_max, abs(mic_r - approx[p]) / unit)
       }
     }
     rpos <- lapply(seq_len(A), function(ai) sort(unique(unlist(lapply(srch, function(s) if (s$ai == ai) s$rpos)))))
@@ -759,6 +830,7 @@ NULL
       best_all <- min(vapply(c(grid_ids(rpos), ext_ids), function(k) cache[[k]]$MIC, numeric(1)))
       trig <- which(!done_ext & vapply(seq_len(A), function(ai) {
         pos <- rpos[[ai]]
+        if (!length(pos)) return(FALSE)
         mics <- vapply(pos, function(q) mic_of(ai, q), numeric(1))
         n_a[ai] > 1L && pos[which.min(mics)] == n_a[ai] && min(mics) <= best_all + unit
       }, logical(1)))
@@ -837,6 +909,42 @@ NULL
   jmin <- apply(cmat, 1, which.min)
   combo <- sum(cmat[cbind(seq_len(G), jmin)])
 
+  # stability of the selection of the groups
+  # 1. models within one unit of the best MIC: groups whose status differs from
+  #    the retained model
+  near_rows <- lapply(setdiff(which(mics <= min(mics) + unit), jb), function(j) {
+    g <- which(smat[, j] != smat[, jb])
+    if (!length(g)) return(NULL)
+    data.frame(group = g, point = pts[[j]]$id, selected_retained = smat[g, jb], selected_elsewhere = smat[g, j],
+               gap_units = (mics[j] - mics[jb]) / unit)
+  })
+  near_tab <- do.call(rbind, near_rows)
+  if (is.null(near_tab)) {
+    near_tab <- data.frame(group = integer(0), point = character(0), selected_retained = logical(0),
+                           selected_elsewhere = logical(0), gap_units = numeric(0))
+  }
+  # 2. best individual version of every group among the refined points (strictly
+  #    better than its version in the retained model): status, or only the
+  #    selected variables, different
+  jind <- ifelse(cmat[cbind(seq_len(G), jmin)] < cmat[, jb], jmin, jb)
+  other <- which(jind != jb & (smat[cbind(seq_len(G), jind)] | smat[, jb]))
+  ind_tab <- data.frame(group = other, point = vapply(jind[other], function(j) pts[[j]]$id, character(1)),
+                        selected_retained = smat[cbind(other, rep(jb, length(other)))],
+                        selected_elsewhere = smat[cbind(other, jind[other])],
+                        variables_differ = rep(NA, length(other)), gap_units = (cmat[cbind(other, jind[other])] - cmat[other, jb]) / unit)
+  both <- which(ind_tab$selected_retained & ind_tab$selected_elsewhere)
+  if (length(both)) {
+    req <- c(lapply(both, function(k) list(id = best$id, group = ind_tab$group[k])),
+             lapply(both, function(k) list(id = ind_tab$point[k], group = ind_tab$group[k])))
+    rs <- .v2_run(ex, "support", .v2_w_support, run_id = run_id, req = req)
+    rows_of <- vector("list", length(req))
+    for (r in rs) for (o in r$out) rows_of[o$k] <- list(o$rows)
+    nb <- length(both)
+    ind_tab$variables_differ[both] <- vapply(seq_len(nb), function(k) !identical(rows_of[[k]], rows_of[[nb + k]]),
+                                             logical(1))
+  }
+  ind_tab$variables_differ[ind_tab$selected_retained != ind_tab$selected_elsewhere] <- TRUE
+
   # outputs
   offs <- c(0, cumsum(m))[seq_len(G)]
   sv <- do.call(rbind, lapply(best_groups, function(g) {
@@ -856,6 +964,13 @@ NULL
                MIC = pt$MIC, exact = pt$exact, n_groups = sum(pt$sel), n_variables = sum(pt$nsel),
                nonconv = pt$nonconv, stringsAsFactors = FALSE)
   }))
+  # cost of the refinement, point by point (group fits, ADMM iterations, CPU time
+  # summed over the processes, round)
+  refine_cost <- do.call(rbind, lapply(pts, function(pt) {
+    data.frame(id = pt$id, alpha = alpha[pt$ai], round = pt$round, n_fits = length(pt$ids),
+               nonconv = pt$nonconv, iterations = pt$iter, cpu = pt$cpu,
+               n_groups = sum(pt$sel), n_variables = sum(pt$nsel), stringsAsFactors = FALSE)
+  }))
   idle <- do.call(rbind, lapply(names(ex$log), function(s) {
     x <- ex$log[[s]]
     data.frame(step = s, calls = nrow(x), wall = sum(x[, "wall"]), busy = sum(x[, "busy"]),
@@ -866,7 +981,7 @@ NULL
        best_index = if (is.na(best$pos)) NA_integer_ else ord[[best$ai]][best$pos], best_id = best$id,
        MIC = best$MIC, beta = beta, selected_groups = as.integer(best_groups), selected_variables = sv,
        uncertain_groups = as.integer(uncertain), path = path, refined = refined, lambda_max = lmax, mic0 = mic0,
-       unit = unit,
+       unit = unit, stability = list(near = near_tab, individual = ind_tab),
        diagnostics = list(
          nonconv_explore = nonconv_explore, iterations_explore = iter_explore,
          nonconv_refine = sum(vapply(pts, `[[`, numeric(1), "nonconv")),
@@ -877,6 +992,7 @@ NULL
          points_recomputed = unique(points_recomputed), states_peak_bytes = ex$bytes,
          combination_gap = (best$MIC - combo) / unit,
          combination_groups_changed = which(smat[cbind(seq_len(G), jmin)] != smat[, jb]),
+         refine_cost = refine_cost, alpha_screening = screening,
          idle = idle, n_workers = n_workers, assignment = assign_ids, time_group_step0 = t_group0),
        timing = timing, control = control, weights = weights)
 }

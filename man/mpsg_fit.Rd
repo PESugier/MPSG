@@ -30,7 +30,8 @@ penalty.}
 \value{
 An object of class \code{"mpsg_fit"}. Use \code{print()}, \code{summary()},
 \code{\link[=selected_groups]{selected_groups()}}, \code{\link[=selected_variables]{selected_variables()}}, \code{\link[=adhoc_details]{adhoc_details()}},
-\code{\link[=uncertain_groups]{uncertain_groups()}} and \code{coef()} to read the results.
+\code{\link[=unstable_groups]{unstable_groups()}}, \code{coef()} and \link[=plot.mpsg_fit]{plot()} to read the
+results.
 }
 \description{
 Fits the penalized multivariate meta-analysis model with group structure
@@ -65,10 +66,31 @@ chi-squared distribution with \code{m_g} degrees of freedom: the group keeps
 its pleiotropic status only if its estimates are jointly significant
 in every study (Sugier et al. 2025).
 }
+}
 
-Groups are said to be uncertain when they are selected by a model whose MIC
-is within one unit of the best one (one unit is the cost of one more
-non-zero estimate in every study), but not by the model retained.
+\section{Stability of the group selection}{
+
+On real data the truth is unknown; what can be checked is how stable the
+decision taken for each group is. Two checks are made (indicative only):
+\enumerate{
+\item \strong{Near-equivalent models}: the models whose MIC is within one unit of
+the best one (one unit, \verb{sum_s log(n_s) / n_s}, is the cost of one more
+non-zero estimate in every study). A group whose status (selected or
+not) differs between the retained model and one of these models depends
+on the choice between near-equivalent models.
+\item \strong{Best individual fit}: for each group, its best version (smallest
+contribution to the MIC) among the points of the grid computed with the
+strict tolerances. When this version is at another point, its status may
+differ from the retained model, or only its selected variables.
+}
+
+\code{print()} reports the first check in one line; \code{summary()} names the groups
+whose status would change (either check), then the number of groups whose
+selected variables only would change; \code{\link[=unstable_groups]{unstable_groups()}} returns them as a
+table. The differences of MIC are kept in the element \code{stability} of the
+object. The ad hoc filter is a separate layer: it may or may not confirm
+these groups. With \code{control = mpsg_control(preset = "paper")}, only the
+first check is available.
 }
 
 \section{Computation}{
@@ -94,7 +116,8 @@ groups <- paste0("G", 1:6)
 beta <- matrix(rnorm(30 * 2, sd = 0.03), 30, 2, dimnames = list(paste0("v", 1:30), c("S1", "S2")))
 beta[1:3, ] <- beta[1:3, ] + 0.25     # group G1 associated with both studies
 se <- matrix(0.03, 30, 2, dimnames = dimnames(beta))
-dat <- mpsg_data(list(beta = beta, se = se, group = rep(groups, each = m)), n = c(S1 = 2000, S2 = 2000))
+dat <- mpsg_data(list(beta = beta, se = se, group = rep(groups, each = m)),
+                 n = c(S1 = 2000, S2 = 2000))
 fit <- mpsg_fit(dat, control = mpsg_control(alpha = c(0.3, 0.7), nlambda = 10))
 fit
 selected_groups(fit)
@@ -105,5 +128,5 @@ Sugier, P.-E., Asgari, Y., Sedki, M., Truong, T. and Liquet, B.
 (2025). Biostatistics, 26(1), kxaf037. \doi{10.1093/biostatistics/kxaf037}
 }
 \seealso{
-\code{\link[=mpsg_data]{mpsg_data()}}, \code{\link[=mpsg_control]{mpsg_control()}}, \code{\link[=selected_groups]{selected_groups()}}.
+\code{\link[=mpsg_data]{mpsg_data()}}, \code{\link[=mpsg_control]{mpsg_control()}}, \code{\link[=selected_groups]{selected_groups()}}, \code{\link[=plot.mpsg_fit]{plot.mpsg_fit()}}.
 }

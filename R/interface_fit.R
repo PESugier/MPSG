@@ -30,9 +30,26 @@
 #'   its pleiotropic status only if its estimates are jointly significant
 #'   in every study (Sugier et al. 2025).
 #'
-#' Groups are said to be uncertain when they are selected by a model whose MIC
-#' is within one unit of the best one (one unit is the cost of one more
-#' non-zero estimate in every study), but not by the model retained.
+#' @section Stability of the group selection:
+#' On real data the truth is unknown; what can be checked is how stable the
+#' decision taken for each group is. Two checks are made (indicative only):
+#' 1. **Near-equivalent models**: the models whose MIC is within one unit of
+#'    the best one (one unit, `sum_s log(n_s) / n_s`, is the cost of one more
+#'    non-zero estimate in every study). A group whose status (selected or
+#'    not) differs between the retained model and one of these models depends
+#'    on the choice between near-equivalent models.
+#' 2. **Best individual fit**: for each group, its best version (smallest
+#'    contribution to the MIC) among the points of the grid computed with the
+#'    strict tolerances. When this version is at another point, its status may
+#'    differ from the retained model, or only its selected variables.
+#'
+#' `print()` reports the first check in one line; `summary()` names the groups
+#' whose status would change (either check), then the number of groups whose
+#' selected variables only would change; [unstable_groups()] returns them as a
+#' table. The differences of MIC are kept in the element `stability` of the
+#' object. The ad hoc filter is a separate layer: it may or may not confirm
+#' these groups. With `control = mpsg_control(preset = "paper")`, only the
+#' first check is available.
 #'
 #' @section Computation:
 #' With the default settings, the model is fitted group by group (see
@@ -58,12 +75,13 @@
 #'
 #' @return An object of class `"mpsg_fit"`. Use `print()`, `summary()`,
 #'   [selected_groups()], [selected_variables()], [adhoc_details()],
-#'   [uncertain_groups()] and `coef()` to read the results.
+#'   [unstable_groups()], `coef()` and [plot()][plot.mpsg_fit()] to read the
+#'   results.
 #'
 #' @references Sugier, P.-E., Asgari, Y., Sedki, M., Truong, T. and Liquet, B.
 #'   (2025). Biostatistics, 26(1), kxaf037. \doi{10.1093/biostatistics/kxaf037}
 #'
-#' @seealso [mpsg_data()], [mpsg_control()], [selected_groups()].
+#' @seealso [mpsg_data()], [mpsg_control()], [selected_groups()], [plot.mpsg_fit()].
 #'
 #' @examples
 #' set.seed(2)
@@ -72,7 +90,8 @@
 #' beta <- matrix(rnorm(30 * 2, sd = 0.03), 30, 2, dimnames = list(paste0("v", 1:30), c("S1", "S2")))
 #' beta[1:3, ] <- beta[1:3, ] + 0.25     # group G1 associated with both studies
 #' se <- matrix(0.03, 30, 2, dimnames = dimnames(beta))
-#' dat <- mpsg_data(list(beta = beta, se = se, group = rep(groups, each = m)), n = c(S1 = 2000, S2 = 2000))
+#' dat <- mpsg_data(list(beta = beta, se = se, group = rep(groups, each = m)),
+#'                  n = c(S1 = 2000, S2 = 2000))
 #' fit <- mpsg_fit(dat, control = mpsg_control(alpha = c(0.3, 0.7), nlambda = 10))
 #' fit
 #' selected_groups(fit)
@@ -96,22 +115,24 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
   } else {
     res <- .fit_default(data, weights, ncores, control)
   }
-  G <- length(data$groups)
   sel <- data$groups[res$selected]
   layer2 <- NULL
   if (adhoc) {
     ok <- tapply(data$adhoc$pass, factor(data$adhoc$group, levels = data$groups), all)
     layer2 <- sel[ok[sel]]
   }
+  stab <- res$stability
+  for (k in names(stab)) if (!is.null(stab[[k]])) stab[[k]]$group <- data$groups[stab[[k]]$group]
   structure(list(
     model = model, weights = weights, preset = control$preset, adhoc = adhoc,
     studies = data$studies, n = data$n, groups = data$groups, m = data$m,
     alpha = res$alpha, lambda = res$lambda, MIC = res$MIC, unit = sum(log(data$n) / data$n),
     coefficients = res$beta, selected = list(mpsg = sel, adhoc = layer2),
-    uncertain = data$groups[res$uncertain],
+    stability = stab,
     adhoc_table = data$adhoc, path = res$path, refined = res$refined,
     diagnostics = res$diagnostics, ncores = res$n_workers,
-    timing = c(res$timing, elapsed = .v2_now() - t_start), control = control),
+    timing = c(res$timing, elapsed = .v2_now() - t_start), control = control,
+    estimates = list(beta = data$beta, se = data$se, chr = data$chr, pos = data$pos, location = data$location)),
     class = "mpsg_fit")
 }
 
@@ -150,15 +171,16 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
                lambda_min_ratio = control$lambda_min_ratio, control = control$engine, ncores = ncores)
   d <- f$diagnostics
   list(alpha = f$alpha, lambda = f$lambda, MIC = f$MIC, beta = f$beta, selected = f$selected_groups,
-       uncertain = f$uncertain_groups, path = f$path, refined = f$refined, n_workers = d$n_workers,
+       stability = f$stability, path = f$path, refined = f$refined, n_workers = d$n_workers,
        timing = f$timing,
        diagnostics = list(
-         nonconv_explore = d$nonconv_explore, nonconv_refine = d$nonconv_refine,
+         nonconv_explore = d$nonconv_explore, fits_explore = sum(f$path$n_active),
+         nonconv_refine = d$nonconv_refine, fits_refine = sum(d$refine_cost$n_fits),
          n_points_refined = d$n_points_refined, n_points_exact = d$n_points_exact, rounds = d$rounds,
          n_empty_guard = d$n_empty_guard, empty_guard_used = d$empty_guard_used, extensions = d$extensions,
+         alpha_screening = d$alpha_screening, refine_cost = d$refine_cost,
          n_recomputed = d$n_recomputed, states_peak_bytes = d$states_peak_bytes,
          combination_gap = d$combination_gap,
-         combination_groups_changed = data$groups[d$combination_groups_changed],
          idle = d$idle, best_id = f$best_id, best_index = f$best_index))
 }
 
@@ -201,15 +223,30 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
                     control = control$engine, keep_path = TRUE)
   rm(sumstat)
   unit <- sum(log(data$n) / data$n)
-  sel_of <- function(b) which(vapply(b, function(x) any(x != 0), logical(1)))
-  best <- sel_of(f$beta)
-  near <- which(f$path$MIC <= min(f$path$MIC) + unit)
-  uncertain <- setdiff(sort(unique(unlist(lapply(f$path_beta[near], sel_of)))), best)
+  G <- length(data$groups)
+  sel_of <- function(b) vapply(b, function(x) any(x != 0), logical(1))
+  best_sel <- sel_of(f$beta)
+  best <- which(best_sel)
+  # near-equivalent models (first check of the stability); the second check needs the
+  # group-wise computation and is not available here
+  near <- setdiff(which(f$path$MIC <= min(f$path$MIC) + unit), f$best_index)
+  near_tab <- do.call(rbind, lapply(near, function(j) {
+    s <- sel_of(f$path_beta[[j]])
+    g <- which(s != best_sel)
+    if (!length(g)) return(NULL)
+    data.frame(group = g, point = paste0("p", j), selected_retained = best_sel[g], selected_elsewhere = s[g],
+               gap_units = (f$path$MIC[j] - min(f$path$MIC)) / unit)
+  }))
+  if (is.null(near_tab)) {
+    near_tab <- data.frame(group = integer(0), point = character(0), selected_retained = logical(0),
+                           selected_elsewhere = logical(0), gap_units = numeric(0))
+  }
   beta <- f$beta
   for (g in seq_along(beta)) dimnames(beta[[g]]) <- dimnames(data$beta[[g]])
   path <- f$path
   list(alpha = f$alpha, lambda = f$lambda, MIC = as.numeric(f$MIC), beta = beta, selected = best,
-       uncertain = uncertain, path = path, refined = NULL, n_workers = max(1L, min(ncores, nrow(path))),
+       stability = list(near = near_tab, individual = NULL), path = path, refined = NULL,
+       n_workers = max(1L, min(ncores, nrow(path))),
        timing = c(f$timing, total_engine = .v2_now() - t0),
        diagnostics = list(nonconv = sum(!path$converged), n_points = nrow(path), best_index = f$best_index))
 }

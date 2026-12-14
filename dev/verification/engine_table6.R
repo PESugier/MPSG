@@ -1,8 +1,8 @@
-# Full application of Sugier et al. (2025) with the new engine (step 6):
+# Full application of Sugier et al. (2025) with the engine of R/engine.R:
 #   1. preset "paper": must reproduce Table 6 exactly (same genes, same numbers
 #      of selected SNPs as paper/application/results_mpsg/);
 #   2. provisional default settings (two-step, warm starts, KKT lambda_max):
-#      results reported for information only (first look before experiment E1).
+#      results reported for information only.
 #
 # Usage (from the repository root, after installing the package):
 #   Rscript dev/verification/engine_table6.R

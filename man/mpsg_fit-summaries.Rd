@@ -23,23 +23,27 @@
 \value{
 \code{print()} returns \code{x} invisibly; \code{summary()} returns an object of
 class \code{"summary.mpsg_fit"} with the elements \code{groups} (table of the groups
-selected by MPSG) and \code{diagnostics}.
+selected by MPSG), \code{unstable} (see \code{\link[=unstable_groups]{unstable_groups()}}) and \code{diagnostics}.
 }
 \description{
-\code{print()} gives the model retained and the two layers of results;
-\code{summary()} adds the table of the selected groups and the diagnostics of
-the computation.
+\code{print()} gives the model retained, the two layers of results and the
+stability of the selection of the groups in one line; \code{summary()} adds the
+table of the groups selected by MPSG, the stability of the group selection
+and the diagnostics of the computation.
 }
 \details{
+The stability of the group selection (indicative, see \code{\link[=mpsg_fit]{mpsg_fit()}}) first
+names the groups whose status (selected or not) would change with a
+near-equivalent model or with their best individual fit, then gives the
+number of groups whose selected variables only would change in their best
+individual fit.
+
 The diagnostics are: the number of fits of a group at a point of the grid
-that reached the maximum number of iterations (exploration and
-refinement), the number of points refined, the uses of the second search
-from the best non-empty point, the extensions of the grid below its
-smallest \code{lambda}, and the combination diagnostic. The latter (indicative
-only) compares the MIC of the model retained with the MIC of the
-combination, group by group, of the best versions of each group among the
-refined points, in units of MIC (one unit is the cost of one more non-zero
-estimate in every study); it is not a model of the grid.
+that reached the maximum number of iterations, out of all the fits
+(exploration and refinement; see \code{max_iter} in \code{\link[=mpsg_control]{mpsg_control()}}), the number
+of points refined, the uses of the second search from the best non-empty
+point, the extensions of the grid below its smallest \code{lambda} and, with
+\code{alpha_screening = TRUE}, the values of \code{alpha} skipped.
 }
 \examples{
 set.seed(2)

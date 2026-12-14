@@ -22,15 +22,28 @@
 #' `sumstats` is either
 #' * a data frame in **long format**, one row per variable and study, with
 #'   the columns `variable`, `group`, `study`, `beta`, `se` and, optionally,
-#'   `position` (order of the variables within a group); or
+#'   `chr` (chromosome) and `pos` (position in base pairs); or
 #' * a list in **wide format** with the elements `beta` and `se` (numeric
 #'   matrices, one row per variable and one column per study, the columns
 #'   named by the studies and the rows by the variables), `group` (vector
-#'   giving the group of each row) and, optionally, `position`.
+#'   giving the group of each row) and, optionally, `chr` and `pos` (vectors,
+#'   one value per row).
 #'
 #' The format is recognised automatically. A variable is identified by its
-#' group and its name. The variables of a group are ordered by `position` if
-#' it is given, otherwise in the order in which they first appear.
+#' group and its name. Studies without names (wide format without column
+#' names) are called `study_1`, `study_2`, ...
+#'
+#' @section Chromosome and position:
+#' `chr` and `pos` are optional, but must be given together and for all the
+#' variables. `pos` must contain positive whole numbers; `chr` may be given as
+#' numbers or as text (`"1"`, `"chr1"` and `1` are the same chromosome; `"X"`,
+#' `"Y"`, `"MT"` are accepted). A variable must have the same chromosome and
+#' position in all the studies. When they are given, the variables of a group
+#' are ordered by position, the chromosome of the group and its first and last
+#' positions are deduced from its variables (with a warning if a group has
+#' variables on several chromosomes), and the Manhattan plot of
+#' [plot.mpsg_fit()] uses a genomic axis. Otherwise the variables of a group
+#' are kept in the order in which they first appear.
 #'
 #' @section Correlations between the estimates:
 #' The estimates are assumed to be **joint** estimates: all the variables of a
@@ -43,7 +56,7 @@
 #' variables.
 #'
 #' `cov` (or `cor`) is a list with one element per study, named by the
-#' studies; each element is a list with one element per group, named by the
+#' studies (or, without names, in the order of the studies); each element is a list with one element per group, named by the
 #' groups, giving either a matrix or the path of an `.rds` file containing the
 #' matrix. Each matrix must have its rows and columns named by the variables;
 #' it may contain other variables, which are ignored. Files are read when
@@ -66,7 +79,7 @@
 #'   warning is given if the relative difference exceeds `1e-3` (the
 #'   covariances are used).
 #' * When a covariance matrix cannot be inverted, 1% of its diagonal is added
-#'   to its diagonal, with a warning.
+#'   to its diagonal, with a warning listing the groups concerned.
 #'
 #' @section Exact blocks:
 #' If, in a study, the variables of a group split into sets with exactly zero
@@ -87,7 +100,9 @@
 #' if it had to be). Under the null hypothesis of no association of the group
 #' with the study, `Q_s(g)` follows a chi-squared distribution with `m_g`
 #' degrees of freedom; the threshold is its quantile 0.95. [mpsg_fit()]
-#' applies the filter to the groups selected by MPSG.
+#' applies the filter to the groups selected by MPSG. The covariance used for
+#' `Q_s(g)` (column `basis`) is the one given (`"as_given"`), its regularized
+#' version (`"regularized"`) or the diagonal of the variances (`"diagonal"`).
 #'
 #' @param sumstats Summary statistics, in long or wide format (see the section
 #'   *Input formats*).
@@ -155,6 +170,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   long <- .as_long(sumstats)
   studies <- unique(long$study)
   S <- length(studies)
+  w$set_studies(S)
   n <- .check_n(n, studies)
   al <- .align(long, studies)
   if (nrow(al$removed)) {
@@ -165,6 +181,12 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   }
   groups <- names(al$variables)
   G <- length(groups)
+  loc <- .group_location(al$chr, al$pos, groups)
+  multi <- groups[!is.na(loc$n_chr) & loc$n_chr > 1]
+  if (length(multi)) {
+    w$add(NA, NA, "chromosomes", paste0("Groups with variables on several chromosomes: ", .list_names(multi, 10), "."),
+          aggregate = FALSE)
+  }
 
   # 2. correlations
   type <- if (!is.null(cov)) "cov" else if (!is.null(cor)) "cor" else "none"
@@ -195,7 +217,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
       } else {
         pg[[s]] <- rec$pair
         q[s] <- rec$Q
-        basis[s] <- if (rec$pair$lazy$ridge) "regularized" else "full"
+        basis[s] <- if (rec$pair$lazy$ridge) "regularized" else "as_given"
       }
     }
     pairs[[g]] <- pg
@@ -209,7 +231,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   rownames(adhoc) <- NULL
   dat <- structure(list(
     studies = studies, n = n, groups = groups, variables = al$variables, m = lengths(al$variables),
-    beta = al$beta, se = al$se, pairs = pairs, user_blocks = stats::setNames(vector("list", G), groups),
+    beta = al$beta, se = al$se, chr = al$chr, pos = al$pos, location = loc, pairs = pairs, user_blocks = stats::setNames(vector("list", G), groups),
     adhoc = adhoc, removed = al$removed, correlations = type,
     storage = .storage_of(src), mode = mode, estimates = estimates, ld = ld,
     warnings = w$table(), n_warnings = w$count()), class = "mpsg_data")
@@ -229,10 +251,12 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
       stop("'sumstats' (long format) must have the columns ", paste(need, collapse = ", "),
            "; missing: ", paste(miss, collapse = ", "), ".", call. = FALSE)
     }
+    if (is.null(x$chr) != is.null(x$pos)) stop("Give both 'chr' and 'pos', or neither.", call. = FALSE)
     out <- data.frame(variable = as.character(x$variable), group = as.character(x$group),
                       study = as.character(x$study), beta = as.numeric(x$beta), se = as.numeric(x$se),
-                      position = if (!is.null(x$position)) as.numeric(x$position) else NA_real_,
                       stringsAsFactors = FALSE)
+    out$chr <- if (!is.null(x$chr)) .check_chr(x$chr) else NA_character_
+    out$pos <- if (!is.null(x$pos)) .check_pos(x$pos) else NA_real_
   } else if (is.list(x) && !is.null(x$beta) && !is.null(x$se)) {
     beta <- as.matrix(x$beta)
     se <- as.matrix(x$se)
@@ -242,20 +266,22 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
       stop("'group' must give the group of each row of 'beta' (", P, " values).", call. = FALSE)
     }
     st <- colnames(beta)
-    if (is.null(st)) st <- paste0("study", seq_len(ncol(beta)))
+    if (is.null(st)) st <- colnames(se)
+    if (is.null(st)) st <- paste0("study_", seq_len(ncol(beta)))
     if (!is.null(colnames(se)) && !identical(colnames(se), st)) {
       stop("The columns of 'beta' and 'se' must be the same studies, in the same order.", call. = FALSE)
     }
     v <- rownames(beta)
     if (is.null(v)) v <- paste0("variable", seq_len(P))
-    if (!is.null(x$position) && length(x$position) != P) {
-      stop("'position' must have one value per row of 'beta'.", call. = FALSE)
+    if (is.null(x$chr) != is.null(x$pos)) stop("Give both 'chr' and 'pos', or neither.", call. = FALSE)
+    for (k in c("chr", "pos")) {
+      if (!is.null(x[[k]]) && length(x[[k]]) != P) stop("'", k, "' must have one value per row of 'beta'.", call. = FALSE)
     }
     S <- ncol(beta)
     out <- data.frame(variable = rep(v, S), group = rep(as.character(x$group), S), study = rep(st, each = P),
-                      beta = as.numeric(beta), se = as.numeric(se),
-                      position = if (!is.null(x$position)) rep(as.numeric(x$position), S) else NA_real_,
-                      stringsAsFactors = FALSE)
+                      beta = as.numeric(beta), se = as.numeric(se), stringsAsFactors = FALSE)
+    out$chr <- if (!is.null(x$chr)) rep(.check_chr(x$chr), S) else NA_character_
+    out$pos <- if (!is.null(x$pos)) rep(.check_pos(x$pos), S) else NA_real_
   } else {
     stop("'sumstats' must be a data frame (long format) or a list with 'beta', 'se' and 'group' (wide format).",
          call. = FALSE)
@@ -290,8 +316,43 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   as.numeric(n) |> stats::setNames(studies)
 }
 
+# Chromosomes: text without a leading "chr" (any case)
+.check_chr <- function(x) {
+  if (!(is.character(x) || is.numeric(x) || is.factor(x))) stop("'chr' must be given as text or numbers.", call. = FALSE)
+  out <- sub("^chr", "", trimws(as.character(x)), ignore.case = TRUE)
+  if (anyNA(out) || any(!nzchar(out))) stop("'chr' must not contain missing values.", call. = FALSE)
+  out
+}
+
+.check_pos <- function(x) {
+  if (!is.numeric(x)) stop("'pos' must be numeric (positions in base pairs).", call. = FALSE)
+  if (anyNA(x)) stop("'pos' must not contain missing values.", call. = FALSE)
+  if (any(x <= 0 | x != round(x))) stop("'pos' must contain positive whole numbers (positions in base pairs).", call. = FALSE)
+  as.numeric(x)
+}
+
+# Order of chromosomes: numbers first (in numeric order), then X, Y, MT/M, then the others
+.chr_order <- function(chr) {
+  u <- unique(chr)
+  num <- suppressWarnings(as.numeric(u))
+  special <- match(toupper(u), c("X", "Y", "XY", "M", "MT"))
+  u[order(is.na(num), num, is.na(special), special, u)]
+}
+
+# Chromosome and first and last positions of every group (NA without positions)
+.group_location <- function(chr, pos, groups) {
+  if (is.null(chr)) {
+    return(data.frame(group = groups, chr = NA_character_, start = NA_real_, end = NA_real_, n_chr = NA_integer_,
+                      stringsAsFactors = FALSE))
+  }
+  data.frame(group = groups,
+             chr = vapply(chr, function(z) paste(.chr_order(z), collapse = ","), character(1)),
+             start = vapply(pos, min, numeric(1)), end = vapply(pos, max, numeric(1)),
+             n_chr = vapply(chr, function(z) length(unique(z)), integer(1)), stringsAsFactors = FALSE, row.names = NULL)
+}
+
 # Variables present (with finite beta and se) in all the studies, ordered within
-# each group by position, then by order of first appearance
+# each group by chromosome and position if given, otherwise by order of first appearance
 .align <- function(long, studies) {
   S <- length(studies)
   ok <- is.finite(long$beta) & is.finite(long$se)
@@ -305,10 +366,19 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   if (!any(keep)) stop("No variable is present in all the studies.", call. = FALSE)
   kk <- ukey[keep]
   fk <- first[keep]
-  pos <- vapply(split(long$position, factor(key, levels = ukey)), function(p) {
-    p <- p[!is.na(p)]
-    if (length(p)) p[1] else NA_real_
-  }, numeric(1))[keep]
+  has_loc <- !all(is.na(long$pos))
+  if (has_loc) {
+    # same chromosome and position in every study
+    loc_key <- paste(long$chr, long$pos, sep = "\r")
+    n_loc <- tapply(loc_key, factor(key, levels = ukey), function(z) length(unique(z)))
+    if (any(n_loc > 1)) {
+      bad <- ukey[n_loc > 1][1]
+      stop("Variable ", sub(".*\r", "", bad), " (group ", sub("\r.*", "", bad), ") has different 'chr' or 'pos' ",
+           "in different studies.", call. = FALSE)
+    }
+    chr_k <- long$chr[first][keep]
+    pos_k <- long$pos[first][keep]
+  }
   grp <- long$group[fk]
   groups <- unique(grp)
   rows <- split(seq_along(kk), factor(grp, levels = groups))
@@ -320,16 +390,24 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   bm[cbind(kidx[sel], st_idx[sel])] <- long$beta[sel]
   sm[cbind(kidx[sel], st_idx[sel])] <- long$se[sel]
   variables <- beta <- se <- vector("list", length(groups))
+  chr <- pos <- if (has_loc) vector("list", length(groups)) else NULL
   for (g in seq_along(groups)) {
     r <- rows[[g]]
-    r <- r[order(pos[r], fk[r], na.last = TRUE)]
+    if (has_loc) {
+      r <- r[order(match(chr_k[r], .chr_order(chr_k[r])), pos_k[r], fk[r])]
+      chr[[g]] <- chr_k[r]
+      pos[[g]] <- pos_k[r]
+    } else {
+      r <- r[order(fk[r])]
+    }
     v <- long$variable[fk[r]]
     variables[[g]] <- v
     beta[[g]] <- matrix(bm[r, ], length(r), S, dimnames = list(v, studies))
     se[[g]] <- matrix(sm[r, ], length(r), S, dimnames = list(v, studies))
   }
   names(variables) <- names(beta) <- names(se) <- groups
-  list(variables = variables, beta = beta, se = se, removed = removed)
+  if (has_loc) names(chr) <- names(pos) <- groups
+  list(variables = variables, beta = beta, se = se, chr = chr, pos = pos, removed = removed)
 }
 
 # Matrices (or paths) of every study and group: list over studies of named lists
@@ -337,8 +415,10 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   out <- stats::setNames(rep(list(list()), length(studies)), studies)
   if (is.null(mats)) return(out)
   arg <- if (type == "cov") "'cov'" else "'cor'"
+  if (is.list(mats) && is.null(names(mats)) && length(mats) == length(studies)) names(mats) <- studies
   if (!is.list(mats) || is.null(names(mats))) {
-    stop(arg, " must be a list named by the studies, each element a list named by the groups.", call. = FALSE)
+    stop(arg, " must be a list with one element per study (named by the studies, or in their order), ",
+         "each element a list named by the groups.", call. = FALSE)
   }
   unk <- setdiff(names(mats), studies)
   if (length(unk)) w$add(NA, unk, "ignored", paste0(arg, ": unknown studies ignored: ", paste(unk, collapse = ", "), "."),
@@ -432,9 +512,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
         "the pairs (group, study) concerned are in mode D (diagonal)."))
       return(NULL)
     }
-    w$add(group, study, "regularized", paste(
-      "Covariance matrices not invertible: 1% of their diagonal added to their diagonal",
-      "(the statistics of the ad hoc filter use the regularized matrices)."))
+    w$add(group, study, "regularized", "Covariance not invertible, diagonal increased by 1%")
   }
   blocks <- .components(V)
   lazy <- .lazy_cov(x, idx, vars, if (type == "cor") se else NULL, ridge)
@@ -704,7 +782,7 @@ set_blocks <- function(data, group, blocks, cut_after) {
 # Warnings are recorded with their group and study and given once per type at
 # the end of mpsg_data(), with the number of pairs (group, study) concerned.
 
-.warn_log <- function() {
+.warn_log <- function(n_studies = NA) {
   e <- new.env(parent = emptyenv())
   e$rows <- list()
   e$msg <- list()
@@ -731,7 +809,9 @@ set_blocks <- function(data, group, blocks, cut_after) {
   emit <- function() {
     tb <- table()
     for (type in names(e$msg)) {
-      if (isTRUE(e$agg[[type]]) && !all(is.na(tb$group[tb$type == type]))) {
+      if (type == "regularized") {
+        warning(.regularized_message(tb[tb$type == type, ], n_studies), call. = FALSE)
+      } else if (isTRUE(e$agg[[type]]) && !all(is.na(tb$group[tb$type == type]))) {
         x <- tb[tb$type == type, ]
         lab <- unique(paste0(x$group, " (", x$study, ")"))
         warning(e$msg[[type]], " Pairs (group, study) concerned: ", .list_names(lab, 6), ".", call. = FALSE)
@@ -745,5 +825,23 @@ set_blocks <- function(data, group, blocks, cut_after) {
   count <- function() sum(vapply(names(e$msg), function(type) {
     if (isTRUE(e$agg[[type]])) 1L else length(e$msg[[type]])
   }, integer(1)))
-  list(add = add, table = table, emit = emit, count = count)
+  list(add = add, table = table, emit = emit, count = count, set_studies = function(k) n_studies <<- k)
+}
+
+# Warning about regularized covariances, grouped by group:
+# "Covariance not invertible, diagonal increased by 1%: EGFR, RORA (both studies)"
+.regularized_message <- function(x, n_studies, max = 10) {
+  groups <- unique(x$group)
+  st <- lapply(groups, function(g) unique(x$study[x$group == g]))
+  all_st <- if (is.na(n_studies)) FALSE else vapply(st, length, integer(1)) == n_studies
+  lab_all <- if (!is.na(n_studies) && n_studies == 2) "both studies" else "all studies"
+  lab <- ifelse(all_st, lab_all, vapply(st, paste, character(1), collapse = ", "))
+  shown <- utils::head(seq_along(groups), max)
+  more <- if (length(groups) > max) sprintf(", ... (%d groups in all)", length(groups)) else ""
+  if (length(unique(lab)) == 1) {
+    txt <- paste0(paste(groups[shown], collapse = ", "), more, " (", lab[1], ")")
+  } else {
+    txt <- paste0(paste0(groups[shown], " (", lab[shown], ")", collapse = ", "), more)
+  }
+  paste0(x$message[1], ": ", txt)
 }

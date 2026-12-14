@@ -15,6 +15,11 @@
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows)
+  if (!is.null(x$chr)) {
+    i <- match(out$group, x$location$group)
+    out <- cbind(out[, 1:3], chr = x$location$chr[i], start = x$location$start[i], end = x$location$end[i],
+                 out[, -(1:3)])
+  }
   out <- cbind(out, x$adhoc[, c("Q", "threshold", "p_value", "pass")])
   w <- x$warnings[!is.na(x$warnings$group) & !is.na(x$warnings$study), ]
   key <- paste(out$group, out$study, sep = "\r")
@@ -34,6 +39,11 @@
   sprintf("%d ND (one block), %d ND (several blocks), %d D (diagonal)", cn[["ND"]], cn[["ND_blocks"]], cn[["D"]])
 }
 
+# p-values for display: exact zeros (below the smallest double) shown as "< 1e-300"
+.fmt_p <- function(p, digits = 3) {
+  ifelse(p == 0, "< 1e-300", format(signif(p, digits), digits = digits))
+}
+
 .list_names <- function(x, max = 8) {
   if (!length(x)) return("none")
   paste0(paste(utils::head(x, max), collapse = ", "), if (length(x) > max) sprintf(", ... (%d in all)", length(x)) else "")
@@ -48,7 +58,9 @@
 #' or one group.
 #'
 #' The columns of the complete table are: `group`, `study`, `m` (number of
-#' variables of the group), `mode` (`"ND"` or `"D"`), `n_blocks` and
+#' variables of the group), `chr`, `start` and `end` (chromosome and first and
+#' last positions of the group, only if they were given), `mode` (`"ND"` or
+#' `"D"`), `n_blocks` and
 #' `largest_block` (blocks used in the computation, mode ND only),
 #' `user_blocks` (blocks set with [set_blocks()]), `regularized` (1% of the
 #' diagonal added to the covariance), `Q`, `threshold`, `p_value` and `pass`
@@ -142,6 +154,10 @@ print.summary.mpsg_data <- function(x, ...) {
     for (ty in types) {
       wt <- w[w$type == ty, ]
       lab <- unique(stats::na.omit(ifelse(is.na(wt$group), NA, paste0(wt$group, ifelse(is.na(wt$study), "", paste0(" (", wt$study, ")"))))))
+      if (ty == "regularized") {
+        cat("  - ", .regularized_message(wt, length(x$data$studies)), "\n", sep = "")
+        next
+      }
       cat("  - ", wt$message[1], if (length(lab) && ty != "removed") paste0(" [", .list_names(lab, 5), "]") else "", "\n",
           sep = "")
       if (ty == "removed" && nrow(wt) > 1) {
@@ -246,8 +262,10 @@ group_info <- function(data, group) {
          exact_blocks = if (r$mode == "ND") length(r$exact_blocks) else NA)
   })
   ub <- data$user_blocks[[g]]
-  w <- data$warnings[!is.na(data$warnings$group) & data$warnings$group == data$groups[g], ]
-  structure(list(group = data$groups[g], m = length(vars), variables = vars, studies = studies,
+  w <- data$warnings[!is.na(data$warnings$group) & data$warnings$group == data$groups[g] &
+                       data$warnings$type != "regularized", ]
+  loc <- if (is.null(data$chr)) NULL else data$location[g, c("chr", "start", "end")]
+  structure(list(group = data$groups[g], m = length(vars), variables = vars, location = loc, studies = studies,
                  user_blocks = if (is.null(ub)) NULL else c(list(table = blk(ub$blocks)), ub[-1]),
                  adhoc = data$adhoc[data$adhoc$group == data$groups[g], c("study", "Q", "threshold", "p_value", "pass", "basis")],
                  warnings = w),
@@ -260,6 +278,11 @@ print.mpsg_group_info <- function(x, ...) {
   v <- x$variables
   cat(sprintf("Group %s: %d variable%s (%s)\n", x$group, x$m, if (x$m > 1) "s" else "",
               if (x$m <= 4) paste(v, collapse = ", ") else paste(v[1], v[2], "...", v[x$m], sep = ", ")))
+  if (!is.null(x$location)) {
+    cat(sprintf("Chromosome %s, positions %s to %s\n", x$location$chr,
+                format(x$location$start, big.mark = ",", scientific = FALSE),
+                format(x$location$end, big.mark = ",", scientific = FALSE)))
+  }
   for (s in x$studies) {
     if (s$mode == "D") {
       cat(sprintf("Study %s: mode D (diagonal)\n", s$study))
@@ -284,7 +307,7 @@ print.mpsg_group_info <- function(x, ...) {
   a <- x$adhoc
   a$Q <- signif(a$Q, 5)
   a$threshold <- signif(a$threshold, 5)
-  a$p_value <- signif(a$p_value, 3)
+  a$p_value <- .fmt_p(a$p_value)
   print(a, row.names = FALSE)
   if (nrow(x$warnings)) {
     cat("Warnings:\n")

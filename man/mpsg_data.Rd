@@ -49,9 +49,10 @@ at most \code{max_block_size} variables (an approximation, see the section
 
 \item{block_threshold}{\code{NULL} (default) or a number \code{tau} in \verb{[0, 1)}: the
 variables of each group are split into the connected components of the
-graph "absolute correlation above \code{tau} in at least one study", the
-correlations between components (all at most \code{tau}) being set to zero
-(an approximation, see the section \emph{Artificial blocks}).}
+graph "absolute value of the scaled precision (for joint estimates, the
+correlation between the variables) above \code{tau} in at least one study",
+the terms of the precision between components being set to zero (an
+approximation, see the section \emph{Artificial blocks}).}
 
 \item{max_group_size, max_block_size}{With \code{blocks = "auto"}: size (number
 of variables) above which a group or block is split, and maximum size of
@@ -60,9 +61,10 @@ the blocks of the split. Defaults 300 and 200.}
 \item{warn_neglected}{A number in \verb{[0, 1]} (default 0.5): a warning is
 given when the artificial blocks of a group (by \code{block_threshold},
 \code{blocks = "auto"} or \code{\link[=set_blocks]{set_blocks()}}) neglect a correlation larger than
-this value in absolute value (maximum over the studies). Cutting highly
-correlated joint estimates can change the whole selection, not only that
-of the groups cut. The default value is provisional and will be
+this value in absolute value (value of the scaled precision, maximum over
+the studies; see the section \emph{Artificial blocks}). Cutting strongly
+correlated variables can change the whole selection, not only that of
+the groups cut. The default value is provisional and will be
 recalibrated by simulations.}
 }
 \value{
@@ -171,49 +173,94 @@ contiguous and may differ between studies.
 \section{Artificial blocks (approximation)}{
 
 To make the computation of large groups faster and lighter, the variables
-of a group can be split into blocks whose correlations with each other are
-set to zero. Unlike exact blocks, this is an \strong{approximation}: the
-correlations between blocks are ignored. Nothing is done by default
-(\code{blocks = "none"}, \code{block_threshold = NULL}). Artificial blocks are always
-the same in all the studies; they are made on the variables of the group in
-their order (by position if \code{chr} and \code{pos} are given, otherwise in the
-order of the data), by the following rules, in this order:
+of a group can be split into blocks. Unlike exact blocks, this is an
+\strong{approximation}. Nothing is done by default (\code{blocks = "none"},
+\code{block_threshold = NULL}).
+
+\emph{What is cut.} MPSG uses the covariance matrix V of the estimates of a
+group only through its inverse, the precision V^-1 (in the loss and in the
+MIC: (B - beta_hat)' V^-1 (B - beta_hat)). Artificial blocks therefore
+approximate the \strong{precision}: within each block, the precision is kept
+exactly (the diagonal block of V^-1); the terms of V^-1 that link two
+different blocks are set to zero. The blocks are chosen, and the
+approximation measured, on the \emph{scaled precision} P (V^-1 scaled to unit
+diagonal). The ad hoc filter is computed on the data as given and does not
+depend on the blocks.
+
+\emph{Why the precision.} For joint estimates (all the variables of a group in
+the same regression model), the scaled precision is the matrix of
+correlations between the variables themselves, i.e. the linkage
+disequilibrium (LD) matrix for SNPs. In a linear model y = X beta + e (X:
+matrix of the centred variables) with independent errors of variance
+sigma^2, V = sigma^2 (X'X)^-1, so
+V^-1 = X'X / sigma^2, and scaling X'X to unit diagonal gives the
+correlation matrix of the columns of X (the same identity underlies the
+joint analysis of Yang et al., 2012). Artificial blocks are thus LD
+blocks, and the approximation neglects the LD between blocks, as in Berisa
+and Pickrell (2016). The correlations of V itself are those of the inverse
+of the LD matrix (minus the partial correlations between variables): they
+can be tiny even when the LD is strong (about -1/m with a uniform LD over m
+variables), which is why blocks are not chosen on V. Cutting V and
+inverting each block would also change the precision within the blocks
+(by the block inverse formula, the inverse of a block of V is the block of
+V^-1 minus a Schur complement term); when the LD is truly block-diagonal,
+both approaches agree.
+
+\emph{Assumptions and limits.} With covariates, P is the LD after adjustment
+for them (usually very close to the raw LD). For logistic regression, V is
+approximately (X'WX)^-1 with W the diagonal matrix of p_i (1 - p_i); when
+the effects are small, W is nearly constant and P is close to the LD (an
+approximation). For Bayesian or penalized estimates (for example with a
+Gaussian prior), the precision is X'WX plus the prior precision, i.e. the
+LD plus a diagonal term. The identity holds for the LD of the sample used
+to estimate the effects, not for a reference panel. For marginal estimates
+(one variable at a time), it is V itself that is close to S R S, with S the
+diagonal matrix of standard errors and R the LD (Zhu and Stephens, 2017);
+MPSG assumes joint estimates.
+
+\emph{Rules.} Artificial blocks are always the same in all the studies; they
+are made on the variables of the group in their order (by position if
+\code{chr} and \code{pos} are given, otherwise in the order of the data), by the
+following rules, in this order:
 \enumerate{
-\item \strong{Threshold} (\code{block_threshold = tau}): two variables are linked if the
-absolute value of the correlation between their estimates exceeds \code{tau}
-in at least one study; the blocks are the connected components of this
-graph (they need not be contiguous). Only correlations between different
-blocks are set to zero, so the largest neglected correlation is at most
-\code{tau}; within a block nothing is changed. A threshold that separates
-nothing leaves the group unchanged.
-\item \strong{Automatic split} (\code{blocks = "auto"}): every block (or group) still
-larger than \code{max_group_size} variables is split into the smallest
-possible number of blocks of at most \code{max_block_size} variables,
-\code{K = ceiling(size / max_block_size)}, by successive cuts of the sequence
-of its variables (in the order of the group). Only the cuts that still
-allow \code{K} blocks of at most \code{max_block_size} variables are allowed; among
-them, the cut with the smallest largest neglected correlation (absolute
-value of the correlation between a variable on each side, maximum over
-the studies) is chosen; ties are broken by the smallest sum, over the
-studies, of the squared correlations across the cut, then by the cut
-closest to the middle. The pieces still larger than \code{max_block_size} are
-cut again in the same way. A group of exactly \code{max_group_size} variables
-is not cut.
+\item \strong{Threshold} (\code{block_threshold = tau}): two variables are linked if
+the absolute value of P exceeds \code{tau} in at least one study; the blocks
+are the connected components of this graph (they need not be
+contiguous). The largest neglected value of P is at most \code{tau}; within
+a block nothing is changed. A threshold that separates nothing leaves
+the group unchanged.
+\item \strong{Automatic split} (\code{blocks = "auto"}): every block (or group) larger
+than \code{max_group_size} variables is cut into contiguous blocks (in the
+order of its variables) of at most \code{max_block_size} variables. Among
+such partitions, MPSG chooses the one whose largest neglected value of
+|P| (maximum over the studies) is the smallest; ties are broken by the
+smallest number of blocks, then by the smallest sum of the squared
+neglected values of P, then by the most balanced blocks (for two
+blocks, the cut closest to the middle). The number of blocks is not
+fixed in advance: a few more blocks are used when this avoids cutting
+within strongly linked variables. A group of exactly \code{max_group_size}
+variables is not cut.
 \item \strong{Blocks set with \code{\link[=set_blocks]{set_blocks()}}} for a group replace the blocks given
 by these rules for this group.
 }
 
-The correlations are those of the estimates, taken from the matrices given
-(\code{cov} or \code{cor}), before any regularization. After the cut, the exact blocks
-of the modified matrices are detected in each study, so the blocks used in
-the computation may be finer than the artificial ones. For every group cut,
-the number and sizes of the blocks, the share of correlation lost (sum,
-over the studies in mode ND, of the squared correlations set to zero,
-divided by the sum of all the squared correlations between different
-variables) and the largest neglected correlation (absolute value, maximum
+In each study, the blocks used in the computation are the intersections of
+the artificial blocks with the exact blocks. P is computed from the
+covariance as used in the computation (after the regularization, if any);
+studies in mode D are ignored. Computing P needs the inverse of the whole
+covariance of the group (exact block by exact block), once in
+\code{mpsg_data()} to choose the blocks and once in each process of the
+computation. Diagonal blocks of a positive definite matrix are positive
+definite: no new regularization is needed.
+
+\emph{Measures and warning.} For every group cut, the number and sizes of the
+blocks, the share of correlation lost (sum, over the studies in mode ND,
+of the squared values of P set to zero, divided by the sum of all the
+squared values of P between different variables) and the largest
+neglected correlation (largest absolute value of P set to zero, maximum
 over the studies) are recorded: see \code{\link[=group_info]{group_info()}} and
-\link[=summary.mpsg_data]{summary()}. The statistics of the ad hoc filter are
-computed on the data as given and do not depend on the blocks.
+\link[=summary.mpsg_data]{summary()}. A warning is given when the largest
+neglected correlation exceeds \code{warn_neglected}.
 }
 
 \section{Ad hoc filter}{
@@ -252,6 +299,19 @@ group_info(dat, "A")
 \references{
 Sugier, P.-E., Asgari, Y., Sedki, M., Truong, T. and Liquet, B.
 (2025). Biostatistics, 26(1), kxaf037. \doi{10.1093/biostatistics/kxaf037}
+
+Berisa, T. and Pickrell, J. K. (2016). Approximately independent linkage
+disequilibrium blocks in human populations. Bioinformatics, 32(2),
+283-285. \doi{10.1093/bioinformatics/btv546}
+
+Yang, J., Ferreira, T., Morris, A. P., Medland, S. E. et al. (2012).
+Conditional and joint multiple-SNP analysis of GWAS summary statistics
+identifies additional variants influencing complex traits. Nature
+Genetics, 44(4), 369-375. \doi{10.1038/ng.2213}
+
+Zhu, X. and Stephens, M. (2017). Bayesian large-scale multiple regression
+with summary statistics from genome-wide association studies. The Annals
+of Applied Statistics, 11(3), 1561-1592. \doi{10.1214/17-AOAS1046}
 }
 \seealso{
 \code{\link[=mpsg_fit]{mpsg_fit()}}, \code{\link[=set_blocks]{set_blocks()}}, \code{\link[=study_info]{study_info()}}, \code{\link[=group_info]{group_info()}}.

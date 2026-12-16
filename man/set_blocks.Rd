@@ -29,26 +29,25 @@ of \code{\link[=mpsg_data]{mpsg_data()}}).}
 The object \code{data}, modified.
 }
 \description{
-Splits the variables of a group into blocks, the correlations between
-blocks being set to zero (they are ignored in the computation). This makes
-the computation of a large group faster and lighter, at the price of an
-approximation. The blocks are the same in all the studies.
+Splits the variables of a group into blocks, the terms of the precision
+(inverse covariance) between blocks being set to zero (they are ignored in
+the computation; see the section \emph{Artificial blocks} of \code{\link[=mpsg_data]{mpsg_data()}}).
+This makes the computation of a large group faster and lighter, at the
+price of an approximation. The blocks are the same in all the studies.
 }
 \details{
 The blocks are given either explicitly (\code{blocks}, or \code{cut_after} for
-contiguous blocks), or by a threshold on the correlations for this group
+contiguous blocks), or by a threshold on the scaled precision for this group
 (\code{threshold}, as \code{block_threshold} in \code{\link[=mpsg_data]{mpsg_data()}}, followed by the
 automatic split if \code{\link[=mpsg_data]{mpsg_data()}} was called with \code{blocks = "auto"}). They
 replace, for this group, the blocks given by the options of
 \code{\link[=mpsg_data]{mpsg_data()}}; \code{blocks = NULL} comes back to these. Given blocks must form
 a partition of the variables of the group (each variable in exactly one
-block); they need not be contiguous. After the cut, exact blocks (sets of
-variables without any correlation between them) are detected again within
-each block. The share of correlation lost (sum, over the studies in mode
-ND, of the squared correlations between blocks, divided by the sum of all
-the squared correlations between different variables) and the largest
-neglected correlation (in absolute value, maximum over the studies) are
-recorded and shown by \code{\link[=group_info]{group_info()}}. A warning is given when this
+block); they need not be contiguous. Within each block, the exact blocks
+(sets of variables without any correlation between them) are still used.
+The share of correlation lost and the largest neglected correlation,
+measured on the scaled precision (see \code{\link[=mpsg_data]{mpsg_data()}}), are recorded and
+shown by \code{\link[=group_info]{group_info()}}. A warning is given when this
 correlation exceeds \code{warn_neglected} (see \code{\link[=mpsg_data]{mpsg_data()}}).
 
 The statistics of the ad hoc filter are not changed: they are computed by

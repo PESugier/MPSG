@@ -335,7 +335,7 @@ print.summary.mpsg_fit <- function(x, ...) {
     cat(sprintf("  Artificial blocks: %d group%s cut; largest neglected correlation above %s (warn_neglected) in: %s\n",
                 ap$n_groups_cut, if (ap$n_groups_cut > 1) "s" else "", format(ap$warn_neglected),
                 .list_names(sprintf("%s (%.3g)", ap$above$group, ap$above$max_neglected), 10)))
-    cat("  Cutting highly correlated joint estimates can change the whole selection, not only that of these groups.\n")
+    cat("  Cutting strongly correlated variables can change the whole selection, not only that of these groups.\n")
   }
   cat("\nGroups selected by MPSG:\n")
   tb <- x$groups

@@ -150,24 +150,28 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
 
 # Data in the format of the engine: for every group, beta and, for every
 # study, the covariance read on demand (mode ND) or the variances (mode D);
-# blocks used in the computation, per study
+# blocks used in the computation and parent blocks of their precision, per study
 .engine_input <- function(data) {
   sumstat <- vector("list", length(data$groups))
   blocks <- vector("list", length(data$groups))
+  prec_from <- vector("list", length(data$groups))
   for (g in seq_along(data$groups)) {
     p <- data$pairs[[g]]
     covar <- lapply(seq_along(p), function(s) if (p[[s]]$mode == "ND") p[[s]]$lazy else unname(data$se[[g]][, s]^2))
     sumstat[[g]] <- list(beta = data$beta[[g]], covar = covar)
     blocks[[g]] <- lapply(p, function(r) if (r$mode == "ND") r$blocks else NULL)
     names(blocks[[g]]) <- NULL
+    if (any(vapply(p, function(r) !is.null(r$prec_from), logical(1)))) {
+      prec_from[g] <- list(unname(lapply(p, function(r) r$prec_from)))
+    }
   }
   names(sumstat) <- data$groups
-  list(sumstat = sumstat, blocks = blocks)
+  list(sumstat = sumstat, blocks = blocks, prec_from = prec_from)
 }
 
 .fit_default <- function(data, weights, ncores, control) {
   inp <- .engine_input(data)
-  ed <- .v2_data(inp$sumstat, unname(data$n), blocks = inp$blocks)
+  ed <- .v2_data(inp$sumstat, unname(data$n), blocks = inp$blocks, prec_from = inp$prec_from)
   rm(inp)
   f <- .v2_fit(ed, weights, alpha = control$alpha, nlambda = control$nlambda,
                lambda_min_ratio = control$lambda_min_ratio, control = control$engine, ncores = ncores)
@@ -200,6 +204,12 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
         converted <- TRUE
       } else {
         V <- .pair_cov(p[[s]])
+        if (!is.null(p[[s]]$prec_from)) {
+          # artificial blocks: diagonal blocks of the precision, inverted back to a covariance
+          covar[, , s] <- solve(.block_precision(V, p[[s]]$blocks, p[[s]]$prec_from))
+          converted <- TRUE
+          next
+        }
         if (!is.null(p[[s]]$blocks)) {
           lab <- integer(m)
           for (k in seq_along(p[[s]]$blocks)) lab[p[[s]]$blocks[[k]]] <- k

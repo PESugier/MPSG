@@ -1,9 +1,21 @@
-# Tests of the artificial blocks: threshold on the correlations, automatic split of large groups, set_blocks().
+# Tests of the artificial blocks: threshold and automatic split of large groups, set_blocks(). The blocks are
+# chosen and measured on the scaled precision P (V^-1 scaled to unit diagonal) and approximate the precision
+# (diagonal blocks of V^-1 kept, terms between blocks neglected).
 
 E <- asNamespace("MPSG")
 
-# G groups of 12 variables, 2 studies; within each group, two sets of 6 variables (correlations
-# rho^|i - j| within a set) with the correlation `cross` (one value per study) between the two sets.
+# Covariance of joint estimates from a matrix L of correlations between the variables (the scaled precision):
+# V = D^1/2 L^-1 D^1/2 (D: squared standard errors). Exact zeros of L between sets of variables give exact zeros
+# in V (inversion set by set).
+cov_from_ld <- function(L, se, sets = list(seq_len(nrow(L)))) {
+  V <- matrix(0, nrow(L), nrow(L))
+  for (k in sets) V[k, k] <- solve(L[k, k, drop = FALSE])
+  V <- (V + t(V)) / 2
+  V * outer(se, se) / sqrt(outer(diag(V), diag(V)))
+}
+
+# G groups of 12 variables, 2 studies; within each group, two sets of 6 variables (L_ij = rho^|i - j| within a
+# set) with L = `cross` (one value per study) between the two sets.
 sim_blocks <- function(G = 3, cross = c(0.03, 0.01), rho = 0.6, seed = 2) {
   set.seed(seed)
   m <- 12
@@ -12,21 +24,61 @@ sim_blocks <- function(G = 3, cross = c(0.03, 0.01), rho = 0.6, seed = 2) {
   long <- list()
   cor <- list(S1 = list(), S2 = list())
   cov <- list(S1 = list(), S2 = list())
+  ld <- list(S1 = list(), S2 = list())
   for (g in seq_len(G)) {
     gn <- paste0("G", g)
     v <- paste0(gn, "_v", seq_len(m))
     for (s in 1:2) {
-      R <- rho^abs(outer(seq_len(m), seq_len(m), "-"))
-      R[outer(half, half, "!=")] <- cross[s]
-      dimnames(R) <- list(v, v)
+      L <- rho^abs(outer(seq_len(m), seq_len(m), "-"))
+      L[outer(half, half, "!=")] <- cross[s]
       se <- runif(m, 0.04, 0.06)
-      b <- drop(crossprod(chol(R), rnorm(m))) * se + if (g == 1) 0.2 else 0
+      V <- cov_from_ld(L, se, if (cross[s] == 0) list(1:6, 7:12) else list(1:12))
+      b <- drop(crossprod(chol(V), rnorm(m))) + if (g == 1) 0.2 else 0
+      dimnames(V) <- dimnames(L) <- list(v, v)
       long[[length(long) + 1]] <- data.frame(variable = v, group = gn, study = studies[s], beta = b, se = se)
-      cor[[s]][[gn]] <- R
-      cov[[s]][[gn]] <- R * outer(se, se)
+      cov[[s]][[gn]] <- V
+      cor[[s]][[gn]] <- cov2cor(V)
+      ld[[s]][[gn]] <- L
     }
   }
-  list(long = do.call(rbind, long), cor = cor, cov = cov, n = c(S1 = 2000, S2 = 2500))
+  list(long = do.call(rbind, long), cor = cor, cov = cov, ld = ld, n = c(S1 = 2000, S2 = 2500))
+}
+
+# Covariances with the precision replaced by its diagonal blocks (by hand)
+cov_block_precision <- function(cov, blocks) {
+  lapply(cov, function(s) lapply(s, function(V) {
+    Q <- solve(V)
+    Q <- (Q + t(Q)) / 2
+    W <- matrix(0, nrow(V), ncol(V), dimnames = dimnames(V))
+    for (k in blocks) W[k, k] <- solve(Q[k, k])
+    W
+  }))
+}
+
+# Brute force over all the contiguous partitions of 1..n into blocks of at most max_block: lexicographic
+# optimum (largest neglected a, number of blocks, sum of neglected b, sum of squared sizes, first cuts)
+brute_cuts <- function(a, b, max_block) {
+  n <- nrow(a)
+  comp <- function(rest) {
+    if (rest == 0) return(list(integer(0)))
+    out <- list()
+    for (k in seq_len(min(max_block, rest))) for (r in comp(rest - k)) out[[length(out) + 1]] <- c(k, r)
+    out
+  }
+  best <- NULL
+  for (sz in comp(n)) {
+    lab <- rep(seq_along(sz), sz)
+    btw <- outer(lab, lab, "!=")
+    key <- c(if (any(btw)) max(a[btw]) else 0, length(sz), sum(b[btw]), sum(sz^2))
+    cuts <- head(cumsum(sz), -1)
+    if (is.null(best) || key[1] < best$key[1] ||
+        (key[1] == best$key[1] && (key[2] < best$key[2] ||
+          (key[2] == best$key[2] && (key[3] < best$key[3] - 1e-10 * best$key[3] ||
+            (abs(key[3] - best$key[3]) <= 1e-10 * best$key[3] && key[4] < best$key[4])))))) {
+      best <- list(key = key, cuts = cuts)
+    }
+  }
+  best
 }
 
 ctrl <- mpsg_control(alpha = c(0.3, 0.7), nlambda = 8)
@@ -38,6 +90,14 @@ same_fit <- function(f1, f2) {
 }
 x <- sim_blocks()
 between <- outer(rep(1:2, each = 6), rep(1:2, each = 6), "!=")
+
+test_that("the scaled precision of joint estimates is the matrix of correlations between the variables", {
+  d <- mpsg_data(x$long, n = x$n, cov = x$cov)
+  P <- E$.pair_pcor(d$pairs$G1$S1)
+  L <- x$ld$S1$G1
+  diag(L) <- 0
+  expect_equal(P, unname(L), tolerance = 1e-10)
+})
 
 test_that("a threshold that separates nothing, or a group of exactly max_group_size variables, changes nothing", {
   d0 <- mpsg_data(x$long, n = x$n, cov = x$cov)
@@ -53,7 +113,7 @@ test_that("a threshold that separates nothing, or a group of exactly max_group_s
   same_fit(mpsg_fit(d2, control = ctrl), f0)
 })
 
-test_that("block-diagonal data: exact blocks, threshold and automatic split give the same blocks and results", {
+test_that("artificial blocks equal to the exact blocks: same blocks and results, to the bit", {
   y <- sim_blocks(cross = c(0, 0))
   d0 <- mpsg_data(y$long, n = y$n, cov = y$cov)
   expect_identical(d0$pairs$G1$S1$blocks, list(1:6, 7:12))
@@ -72,75 +132,110 @@ test_that("block-diagonal data: exact blocks, threshold and automatic split give
   same_fit(mpsg_fit(d2, control = ctrl), f0)
 })
 
-test_that("a fit with artificial blocks is the fit on covariances set to zero by hand between the blocks", {
+test_that("a fit with artificial blocks is the fit on the covariance [block-diag((V^-1)_bb)]^-1 given by hand", {
   d <- mpsg_data(x$long, n = x$n, cov = x$cov, block_threshold = 0.05)
   expect_identical(d$pairs$G1$S1$blocks, list(1:6, 7:12))
-  cz <- lapply(x$cov, function(s) lapply(s, function(V) {
-    V[between] <- 0
-    V
-  }))
-  dz <- mpsg_data(x$long, n = x$n, cov = cz)
-  same_fit(mpsg_fit(d, control = ctrl), mpsg_fit(dz, control = ctrl))
-  same_fit(mpsg_fit(d, weights = "standard", control = ctrl), mpsg_fit(dz, weights = "standard", control = ctrl))
+  expect_identical(d$pairs$G1$S1$prec_from, list(1:12))
+  dz <- mpsg_data(x$long, n = x$n, cov = cov_block_precision(x$cov, list(1:6, 7:12)))
+  expect_null(dz$pairs$G1$S1$prec_from)
+  for (w in c("adaptive", "standard")) {
+    f1 <- mpsg_fit(d, weights = w, control = ctrl)
+    f2 <- mpsg_fit(dz, weights = w, control = ctrl)
+    # not to the bit: the hand-made covariance is inverted back block by block; the coefficients then agree
+    # up to the tolerance of the ADMM
+    expect_identical(f1$diagnostics$best_id, f2$diagnostics$best_id)
+    expect_equal(f1$MIC, f2$MIC, tolerance = 1e-10)
+    expect_equal(f1$coefficients, f2$coefficients, tolerance = 1e-4)
+    expect_identical(f1$selected, f2$selected)
+  }
   # also with correlations given (instead of covariances)
   dc <- mpsg_data(x$long, n = x$n, cor = x$cor, block_threshold = 0.05)
-  rz <- lapply(x$cor, function(s) lapply(s, function(R) {
-    R[between] <- 0
-    R
-  }))
-  same_fit(mpsg_fit(dc, control = ctrl), mpsg_fit(mpsg_data(x$long, n = x$n, cor = rz), control = ctrl))
+  rz <- lapply(cov_block_precision(x$cor, list(1:6, 7:12)), lapply, cov2cor)
+  f1 <- mpsg_fit(dc, control = ctrl)
+  f2 <- mpsg_fit(mpsg_data(x$long, n = x$n, cor = rz), control = ctrl)
+  expect_identical(f1$diagnostics$best_id, f2$diagnostics$best_id)
+  expect_equal(f1$coefficients, f2$coefficients, tolerance = 1e-4)
 })
 
-test_that("rule of the cut: minimal number of blocks, never a block larger than max_block_size, recursion", {
+test_that("the precision of a block is the diagonal block of the precision, not the inverse of the block of V", {
+  d <- mpsg_data(x$long, n = x$n, cov = x$cov, block_threshold = 0.05)
+  inp <- E$.engine_input(d)
+  ed <- E$.v2_data(inp$sumstat, unname(d$n), blocks = inp$blocks, prec_from = inp$prec_from)
+  pg <- E$.v2_prep_group(ed$groups[[1]], ed$n_s, adaptive = FALSE, alphas = 0.5)
+  Q <- solve(unname(x$cov$S1$G1))
+  for (k in 1:2) {
+    bl <- pg$st[[1]]$blocks[[k]]
+    expect_equal(bl$Q %*% diag(bl$d) %*% t(bl$Q), Q[bl$idx, bl$idx], tolerance = 1e-10)
+  }
+  # the inverse of the block of V (cutting V) differs
+  V <- unname(x$cov$S1$G1)
+  expect_gt(max(abs(solve(V[1:6, 1:6]) - Q[1:6, 1:6])) / max(abs(Q[1:6, 1:6])), 1e-4)
+})
+
+test_that("rule of the cut: brute force over all the partitions (largest neglected value, fewest blocks, sums)", {
   set.seed(3)
-  for (n in c(7, 23, 41)) {
+  for (n in c(7, 9, 11)) for (mb in c(3, 4)) {
     a <- matrix(runif(n * n), n, n)
     a <- (a + t(a)) / 2
     diag(a) <- 0
-    bl <- E$.split_block(seq_len(n), a, a^2, 5)
-    expect_identical(length(bl), as.integer(ceiling(n / 5)))
-    expect_true(all(lengths(bl) <= 5))
-    expect_identical(unlist(bl), seq_len(n))
+    for (b in list(a^2, matrix(0, n, n))) {
+      r <- E$.best_cuts(a, b, mb)
+      bf <- brute_cuts(a, b, mb)
+      expect_identical(r$cuts, as.integer(bf$cuts))
+      expect_identical(r$max_cross, bf$key[1])
+      bl <- E$.split_block(seq_len(n), a, b, mb)
+      expect_true(all(lengths(bl) <= mb))
+      expect_identical(unlist(bl), seq_len(n))
+    }
   }
-  # 300 variables, blocks of at most 200: only cuts between the 100th and the 200th variable
-  a <- matrix(0.1, 300, 300)
-  diag(a) <- 0
-  a[150, 151] <- a[151, 150] <- 0.9
-  ch <- E$.choose_cut(a, a^2, 200)
-  expect_true(ch$cut >= 100 && ch$cut <= 200)
-  expect_false(ch$cut == 150)
 })
 
-test_that("rule of the cut: smallest largest neglected correlation, ties broken by the sum of squares", {
-  # 10 variables, blocks of at most 6: admissible cuts after the 4th, 5th or 6th variable
+test_that("rule of the cut: ties broken by the fewest blocks, the sum of squares, then the balance of the blocks", {
   a <- matrix(0.1, 10, 10)
   diag(a) <- 0
-  a[2, 9] <- a[9, 2] <- 0.3                      # crosses every admissible cut
-  a[5, 6] <- a[6, 5] <- 0.5                      # crosses the cut after 5 only
-  expect_identical(E$.choose_cut(a, a^2, 6)$cut, 4L)  # 4 and 6 tie (0.3), same sums: closest to the middle, then first
-  a[4, 5] <- a[5, 4] <- 0.05                     # smaller sum of squares across the cut after 4
-  a[6, 7] <- a[7, 6] <- 0.2                      # larger sum of squares across the cut after 6
-  ch <- E$.choose_cut(a, a^2, 6)
-  expect_identical(ch$cut, 4L)
-  expect_equal(ch$max_cross, 0.3)
-  a[4, 5] <- a[5, 4] <- 0.25
-  expect_identical(E$.choose_cut(a, a^2, 6)$cut, 6L)
-  a[1, 5] <- a[5, 1] <- 0.4                      # the cut after 4 now neglects 0.4
-  a[6, 7] <- a[7, 6] <- 0.35                     # and the cut after 6 neglects 0.35
-  expect_identical(E$.choose_cut(a, a^2, 6)$cut, 6L)
+  # all the cuts neglect 0.1; fewest blocks: 2; equal sums (b = 0): the cut closest to the middle
+  expect_identical(E$.best_cuts(a, matrix(0, 10, 10), 6)$cuts, 5L)
+  # with b = a^2, the cuts after 4 and 6 neglect the fewest pairs (24 against 25): same balance, the first one
+  expect_identical(E$.best_cuts(a, a^2, 6)$cuts, 4L)
+  # a cut that neglects less is taken even if it needs more blocks
+  a[3, 4] <- a[4, 3] <- 0.9
+  a[6, 7] <- a[7, 6] <- 0.9
+  r <- E$.best_cuts(a, a^2, 6)
+  expect_equal(r$max_cross, 0.1)
+  expect_false(any(r$cuts %in% c(3L, 6L)))
+})
+
+test_that("rounding errors of the scaled precision change neither the blocks nor the warnings", {
+  set.seed(7)
+  n <- 317
+  a <- matrix(0.5, n, n)
+  noise <- matrix(runif(n * n, -1e-12, 1e-12), n, n)
+  noisy <- a + (noise + t(noise)) / 2
+  diag(a) <- diag(noisy) <- 0
+  r <- E$.best_cuts(noisy, noisy^2, 200)
+  expect_identical(r$cuts, E$.best_cuts(a, a^2, 200)$cuts)
+  expect_length(r$cuts, 1)
+  # values equal to the threshold up to rounding are not above it
+  expect_length(E$.threshold_partition(noisy, 0.5), n)
+  d <- mpsg_data(x$long, n = x$n, cov = x$cov)
+  d$rule_blocks$G1 <- list(max_neglected = 0.5 + 1e-13)
+  d$rule_blocks$G2 <- list(max_neglected = 0.5 + 1e-6)
+  expect_identical(E$.neglected_table(d)$group, "G2")
 })
 
 test_that("rule of the cut: maximum over the studies", {
   # 10 variables; in S1 the weakest link is after variable 6, in S2 after variable 4;
-  # after variable 5, both studies have 0.3: the largest neglected correlation over the studies is smallest there
+  # after variable 5, both studies have 0.3: the largest neglected value over the studies is smallest there
   m <- 10
   v <- paste0("v", seq_len(m))
   mk <- function(weak) {
-    R <- 0.3^abs(outer(seq_len(m), seq_len(m), "-"))
-    for (i in seq_len(m - 1)) R[i, i + 1] <- R[i + 1, i] <- if (i == weak) 0.01 else 0.6
-    R[5, 6] <- R[6, 5] <- 0.3
-    dimnames(R) <- list(v, v)
-    R
+    L <- 0.3^abs(outer(seq_len(m), seq_len(m), "-"))
+    for (i in seq_len(m - 1)) L[i, i + 1] <- L[i + 1, i] <- if (i == weak) 0.01 else 0.6
+    L[5, 6] <- L[6, 5] <- 0.3
+    C <- cov2cor(solve(L))
+    C <- (C + t(C)) / 2
+    dimnames(C) <- list(v, v)
+    C
   }
   set.seed(4)
   long <- data.frame(variable = rep(v, 2), group = "A", study = rep(c("S1", "S2"), each = m),
@@ -148,30 +243,66 @@ test_that("rule of the cut: maximum over the studies", {
   cr <- list(S1 = list(A = mk(6)), S2 = list(A = mk(4)))
   d <- mpsg_data(long, n = c(S1 = 1000, S2 = 1000), cor = cr, blocks = "auto", max_group_size = 9, max_block_size = 6)
   expect_identical(d$rule_blocks$A$blocks, list(1:5, 6:10))
-  expect_equal(d$rule_blocks$A$max_neglected, 0.3, tolerance = 1e-12)
+  expect_equal(d$rule_blocks$A$max_neglected, 0.3, tolerance = 1e-10)
   # with S1 only, the cut is after variable 6
   d1 <- mpsg_data(long, n = c(S1 = 1000, S2 = 1000), cor = cr["S1"], blocks = "auto", max_group_size = 9,
                   max_block_size = 6)
   expect_identical(d1$rule_blocks$A$blocks, list(1:6, 7:10))
-  expect_equal(d1$rule_blocks$A$max_neglected, 0.09, tolerance = 1e-12)
+  expect_equal(d1$rule_blocks$A$max_neglected, 0.09, tolerance = 1e-10)
 })
 
-test_that("rule of the cut: the old criterion (sum of squares) would cut near an edge, the new one at the break", {
-  # 300 variables, two sets of 150 (correlations 0.5^|i-j| within), 0.05 between the sets
-  n <- 300
-  half <- rep(1:2, each = 150)
-  R <- 0.5^abs(outer(seq_len(n), seq_len(n), "-"))
-  R[outer(half, half, "!=")] <- 0.05
-  diag(R) <- 0
-  a <- abs(R)
-  b <- R^2
-  ch <- E$.choose_cut(a, b, 200)
-  expect_identical(ch$cut, 150L)
-  expect_equal(ch$max_cross, 0.05)
-  cross_sum <- function(k) sum(b[seq_len(k), (k + 1):n])
-  sums <- vapply(100:200, cross_sum, 0)
-  expect_identical((100:200)[which.min(sums)], 100L)  # the old criterion: at the edge of the admissible cuts
-  expect_true(max(a[1:100, 101:n]) >= 0.5)
+test_that("rule of the cut: blocks of LD built through V = D^1/2 LD^-1 D^1/2, cut at their boundaries", {
+  ar1 <- function(n, r) r^abs(outer(seq_len(n), seq_len(n), "-"))
+  # 400 variables (a multiple of 200); the old rule (K minimal) could only cut after 200
+  cases <- list(list(sz = c(80, 60, 90, 70, 100), n_blocks = 3L), list(sz = c(70, 90, 40, 100, 80, 20), n_blocks = 2L))
+  for (cs in cases) {
+    sz <- cs$sz
+    m <- sum(sz)
+    L <- 0.05 * ar1(m, 0.98)
+    st <- cumsum(c(0, head(sz, -1)))
+    for (k in seq_along(sz)) {
+      i <- st[k] + seq_len(sz[k])
+      L[i, i] <- L[i, i] + 0.95 * ar1(sz[k], 0.95)
+    }
+    v <- paste0("v", seq_len(m))
+    se <- seq(0.02, 0.04, length.out = m)
+    V <- cov_from_ld(L, se)
+    dimnames(V) <- list(v, v)
+    set.seed(5)
+    long <- data.frame(variable = rep(v, 2), group = "A", study = rep(c("S1", "S2"), each = m),
+                       beta = rnorm(2 * m, sd = 0.03), se = rep(se, 2))
+    d <- mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cov = list(S1 = list(A = V), S2 = list(A = V)), blocks = "auto")
+    r <- d$rule_blocks$A
+    cuts <- vapply(r$blocks[-1], `[`, integer(1), 1) - 1L
+    expect_true(all(cuts %in% cumsum(sz)))
+    expect_true(all(lengths(r$blocks) <= 200))
+    expect_lt(r$max_neglected, 0.05)
+    expect_identical(length(r$blocks), cs$n_blocks)   # more blocks than the minimum (2) when needed
+  }
+})
+
+test_that("uniform LD (E3-bis in small): a threshold of 0.05 cuts nothing; the automatic split warns above the LD", {
+  m <- 400
+  v <- paste0("v", seq_len(m))
+  set.seed(6)
+  long <- data.frame(variable = rep(v, 2), group = "A", study = rep(c("S1", "S2"), each = m),
+                     beta = rnorm(2 * m, sd = 0.03), se = 0.03)
+  mk <- function(rho) {
+    L <- matrix(rho, m, m)
+    diag(L) <- 1
+    C <- cov2cor(solve(L))
+    C <- (C + t(C)) / 2
+    dimnames(C) <- list(v, v)
+    list(S1 = list(A = C), S2 = list(A = C))
+  }
+  d <- mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.5), block_threshold = 0.05)
+  expect_null(d$rule_blocks$A)
+  expect_null(d$pairs$A$S1$blocks)
+  expect_warning(d2 <- mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.6), blocks = "auto"),
+                 "in 1 group: A \\(0.6\\)")
+  expect_identical(lengths(d2$rule_blocks$A$blocks), c(200L, 200L))
+  expect_equal(d2$rule_blocks$A$max_neglected, 0.6, tolerance = 1e-8)
+  expect_no_warning(mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.4), blocks = "auto"))
 })
 
 test_that("set_blocks has priority over the rules of mpsg_data(); invalid partitions are refused", {
@@ -186,7 +317,7 @@ test_that("set_blocks has priority over the rules of mpsg_data(); invalid partit
   d0 <- set_blocks(d1, "G2", blocks = NULL)
   expect_identical(d0$pairs, d$pairs)
   expect_null(d0$user_blocks$G2)
-  d2 <- suppressWarnings(set_blocks(d, "G2", threshold = 0.7))        # a threshold for one group: above all the correlations
+  d2 <- suppressWarnings(set_blocks(d, "G2", threshold = 0.7))        # a threshold for one group: above all the values
   expect_identical(d2$user_blocks$G2$rule, "threshold 0.7")
   expect_identical(d2$user_blocks$G2$blocks, as.list(1:12))
   expect_identical(d2$pairs$G2$S1$blocks, as.list(1:12))
@@ -200,6 +331,25 @@ test_that("set_blocks has priority over the rules of mpsg_data(); invalid partit
   expect_error(mpsg_data(x$long, n = x$n, cor = x$cor, block_threshold = -0.1), "\\[0, 1\\)")
   expect_error(mpsg_data(x$long, n = x$n, cor = x$cor, blocks = "auto", max_group_size = 100, max_block_size = 200),
                "must not exceed")
+})
+
+test_that("artificial blocks within exact blocks: intersections, precision taken within the exact block", {
+  y <- sim_blocks(cross = c(0, 0.03))
+  d <- suppressWarnings(set_blocks(mpsg_data(y$long, n = y$n, cov = y$cov), "G1", cut_after = 3))
+  expect_identical(d$pairs$G1$S1$blocks, list(1:3, 4:6, 7:12))      # S1: exact blocks 1:6 and 7:12
+  expect_identical(d$pairs$G1$S1$prec_from, list(1:6, 7:12))
+  expect_identical(d$pairs$G1$S2$blocks, list(1:3, 4:12))
+  expect_identical(d$pairs$G1$S2$prec_from, list(1:12))
+  f1 <- mpsg_fit(d, control = ctrl)
+  cz <- y$cov
+  cz$S1 <- cov_block_precision(y$cov["S1"], list(1:3, 4:6, 7:12))$S1
+  cz$S2 <- cov_block_precision(y$cov["S2"], list(1:3, 4:12))$S2
+  cz$S1[-1] <- y$cov$S1[-1]
+  cz$S2[-1] <- y$cov$S2[-1]
+  # the diagonal of the hand-made covariance is no longer se^2 (warning of mpsg_data())
+  f2 <- mpsg_fit(suppressWarnings(mpsg_data(y$long, n = y$n, cov = cz)), control = ctrl)
+  expect_identical(f1$diagnostics$best_id, f2$diagnostics$best_id)
+  expect_equal(f1$coefficients, f2$coefficients, tolerance = 1e-4)
 })
 
 test_that("artificial blocks with matrices in .rds files give the results obtained in memory", {
@@ -218,6 +368,7 @@ test_that("artificial blocks with matrices in .rds files give the results obtain
     dm <- suppressWarnings(do.call(mpsg_data, c(list(x$long, n = x$n, cor = x$cor), opt)))
     df <- suppressWarnings(do.call(mpsg_data, c(list(x$long, n = x$n, cor = files), opt)))
     expect_identical(lapply(df$pairs, lapply, `[[`, "blocks"), lapply(dm$pairs, lapply, `[[`, "blocks"))
+    expect_identical(lapply(df$pairs, lapply, `[[`, "prec_from"), lapply(dm$pairs, lapply, `[[`, "prec_from"))
     expect_identical(df$rule_blocks, dm$rule_blocks)
     E$.io_clear()
     same_fit(mpsg_fit(df, control = ctrl), mpsg_fit(dm, control = ctrl))
@@ -232,46 +383,46 @@ test_that("the statistics of the ad hoc filter do not depend on the blocks", {
   for (d in list(d1, d2, d3)) expect_identical(d$adhoc, d0$adhoc)
 })
 
-test_that("share of correlation lost and largest neglected correlation, by hand", {
+test_that("share of correlation lost and largest neglected correlation, by hand, on the scaled precision", {
   d <- mpsg_data(x$long, n = x$n, cor = x$cor, block_threshold = 0.05)
   r <- d$rule_blocks$G1
-  R1 <- x$cor$S1$G1
-  R2 <- x$cor$S2$G1
-  diag(R1) <- diag(R2) <- 0
-  expect_equal(r$lost_share, (sum(R1[between]^2) + sum(R2[between]^2)) / (sum(R1^2) + sum(R2^2)), tolerance = 1e-12)
-  expect_equal(r$max_neglected, 0.03, tolerance = 1e-12)
-  expect_equal(r$per_study$lost_share, c(sum(R1[between]^2) / sum(R1^2), sum(R2[between]^2) / sum(R2^2)),
-               tolerance = 1e-12)
-  expect_equal(r$per_study$max_neglected, c(0.03, 0.01), tolerance = 1e-12)
+  pc <- function(C) {
+    P <- cov2cor(solve(unname(C)))
+    diag(P) <- 0
+    P
+  }
+  P1 <- pc(x$cor$S1$G1)
+  P2 <- pc(x$cor$S2$G1)
+  expect_equal(r$lost_share, (sum(P1[between]^2) + sum(P2[between]^2)) / (sum(P1^2) + sum(P2^2)), tolerance = 1e-10)
+  expect_equal(r$max_neglected, 0.03, tolerance = 1e-10)
+  expect_equal(r$per_study$lost_share, c(sum(P1[between]^2) / sum(P1^2), sum(P2[between]^2) / sum(P2^2)),
+               tolerance = 1e-10)
+  expect_equal(r$per_study$max_neglected, c(0.03, 0.01), tolerance = 1e-10)
   tb <- as.data.frame(summary(d))
-  expect_equal(tb$max_neglected[tb$group == "G1"], c(0.03, 0.01), tolerance = 1e-12)
+  expect_equal(tb$max_neglected[tb$group == "G1"], c(0.03, 0.01), tolerance = 1e-10)
   expect_identical(tb$cut_blocks[tb$group == "G1"], c(2L, 2L))
   expect_output(print(d), "Groups cut into artificial blocks \\(threshold 0.05\\): 3")
   expect_output(print(summary(d)), "Largest neglected correlation: 0.03 \\(group G1\\)")
   expect_output(print(group_info(d, "G1")), "Artificial blocks \\(threshold 0.05; common to all the studies\\): 2")
   # a study in mode D is ignored by the threshold and the measures
   d4 <- mpsg_data(x$long, n = x$n, cor = list(S1 = x$cor$S1), block_threshold = 0.05)
-  expect_equal(d4$rule_blocks$G1$max_neglected, 0.03, tolerance = 1e-12)
+  expect_equal(d4$rule_blocks$G1$max_neglected, 0.03, tolerance = 1e-10)
   expect_identical(d4$rule_blocks$G1$per_study$study, "S1")
 })
 
-test_that("preset 'paper' with artificial blocks: full matrices with zeros between the blocks", {
+test_that("preset 'paper' with artificial blocks: the covariance [block-diag((V^-1)_bb)]^-1", {
   skip_on_cran()
   pc <- mpsg_control(preset = "paper", alpha = c(0.3, 0.7), nlambda = 6)
   d <- mpsg_data(x$long, n = x$n, cov = x$cov, block_threshold = 0.05)
-  cz <- lapply(x$cov, function(s) lapply(s, function(V) {
-    V[between] <- 0
-    V
-  }))
   f1 <- mpsg_fit(d, control = pc)
-  f2 <- mpsg_fit(mpsg_data(x$long, n = x$n, cov = cz), control = pc)
-  expect_identical(f1$MIC, f2$MIC)
-  expect_identical(f1$coefficients, f2$coefficients)
+  f2 <- mpsg_fit(mpsg_data(x$long, n = x$n, cov = cov_block_precision(x$cov, list(1:6, 7:12))), control = pc)
+  expect_equal(f1$MIC, f2$MIC, tolerance = 1e-10)
+  expect_equal(f1$coefficients, f2$coefficients, tolerance = 1e-4)
 })
 
 test_that("warning on large neglected correlations: not given below warn_neglected", {
   expect_no_warning(d <- mpsg_data(x$long, n = x$n, cov = x$cov, blocks = "auto", max_group_size = 10, max_block_size = 6))
-  expect_equal(max(E$.cut_summary(d)$max_neglected), 0.03, tolerance = 1e-12)
+  expect_equal(max(E$.cut_summary(d)$max_neglected), 0.03, tolerance = 1e-10)
   expect_false(any(d$warnings$type == "neglected"))
   expect_identical(d$n_warnings, 0L)
   f <- mpsg_fit(d, control = ctrl)

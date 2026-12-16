@@ -215,11 +215,13 @@ test_that("set_blocks: blocks, cut_after, cancellation, invalid partitions; the 
   expect_identical(d1$pairs, d3$pairs)
   expect_identical(d1$pairs$G2$S1$blocks, list(1:3, 4:6))
   ub <- d1$user_blocks$G2
-  R <- 0.5^abs(outer(1:6, 1:6, "-"))
-  diag(R) <- 0
+  # measures on the scaled precision: for correlations 0.5^|i - j|, the precision is tridiagonal, with
+  # scaled values -0.5 / sqrt(1 + 0.5^2) at the ends and -0.5 / (1 + 0.5^2) inside
+  P <- cov2cor(solve(0.5^abs(outer(1:6, 1:6, "-"))))
+  diag(P) <- 0
   between <- outer(1:6 <= 3, 1:6 <= 3, "!=")
-  expect_equal(ub$lost_share, sum(R[between]^2) / sum(R^2), tolerance = 1e-12)
-  expect_equal(ub$max_neglected, 0.5, tolerance = 1e-12)
+  expect_equal(ub$lost_share, sum(P[between]^2) / sum(P^2), tolerance = 1e-12)
+  expect_equal(ub$max_neglected, 0.4, tolerance = 1e-12)
   expect_identical(d1$adhoc, d$adhoc)
   expect_output(print(group_info(d1, "G2")), "Artificial blocks \\(set by the user; common to all the studies\\)")
   d0 <- set_blocks(d1, "G2", blocks = NULL)
@@ -234,7 +236,11 @@ test_that("set_blocks: blocks, cut_after, cancellation, invalid partitions; the 
   f <- mpsg_fit(d1, control = small_ctrl)
   ss <- lapply(d$groups, function(g) list(beta = d$beta[[g]], covar = lapply(1:2, function(s) {
     V <- E$.pair_cov(d$pairs[[g]][[s]])
-    if (g == "G2") V[between] <- 0
+    if (g == "G2") {   # diagonal blocks of the precision
+      Q <- solve(V)
+      Q[between] <- 0
+      V <- solve(Q)
+    }
     V
   })))
   ref <- E$.v2_fit(E$.v2_data(ss, unname(x$n)), "adaptive", alpha = small_ctrl$alpha, nlambda = small_ctrl$nlambda)

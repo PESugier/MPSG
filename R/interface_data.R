@@ -93,47 +93,92 @@
 #'
 #' @section Artificial blocks (approximation):
 #' To make the computation of large groups faster and lighter, the variables
-#' of a group can be split into blocks whose correlations with each other are
-#' set to zero. Unlike exact blocks, this is an **approximation**: the
-#' correlations between blocks are ignored. Nothing is done by default
-#' (`blocks = "none"`, `block_threshold = NULL`). Artificial blocks are always
-#' the same in all the studies; they are made on the variables of the group in
-#' their order (by position if `chr` and `pos` are given, otherwise in the
-#' order of the data), by the following rules, in this order:
-#' 1. **Threshold** (`block_threshold = tau`): two variables are linked if the
-#'    absolute value of the correlation between their estimates exceeds `tau`
-#'    in at least one study; the blocks are the connected components of this
-#'    graph (they need not be contiguous). Only correlations between different
-#'    blocks are set to zero, so the largest neglected correlation is at most
-#'    `tau`; within a block nothing is changed. A threshold that separates
-#'    nothing leaves the group unchanged.
-#' 2. **Automatic split** (`blocks = "auto"`): every block (or group) still
-#'    larger than `max_group_size` variables is split into the smallest
-#'    possible number of blocks of at most `max_block_size` variables,
-#'    `K = ceiling(size / max_block_size)`, by successive cuts of the sequence
-#'    of its variables (in the order of the group). Only the cuts that still
-#'    allow `K` blocks of at most `max_block_size` variables are allowed; among
-#'    them, the cut with the smallest largest neglected correlation (absolute
-#'    value of the correlation between a variable on each side, maximum over
-#'    the studies) is chosen; ties are broken by the smallest sum, over the
-#'    studies, of the squared correlations across the cut, then by the cut
-#'    closest to the middle. The pieces still larger than `max_block_size` are
-#'    cut again in the same way. A group of exactly `max_group_size` variables
-#'    is not cut.
+#' of a group can be split into blocks. Unlike exact blocks, this is an
+#' **approximation**. Nothing is done by default (`blocks = "none"`,
+#' `block_threshold = NULL`).
+#'
+#' *What is cut.* MPSG uses the covariance matrix V of the estimates of a
+#' group only through its inverse, the precision V^-1 (in the loss and in the
+#' MIC: (B - beta_hat)' V^-1 (B - beta_hat)). Artificial blocks therefore
+#' approximate the **precision**: within each block, the precision is kept
+#' exactly (the diagonal block of V^-1); the terms of V^-1 that link two
+#' different blocks are set to zero. The blocks are chosen, and the
+#' approximation measured, on the *scaled precision* P (V^-1 scaled to unit
+#' diagonal). The ad hoc filter is computed on the data as given and does not
+#' depend on the blocks.
+#'
+#' *Why the precision.* For joint estimates (all the variables of a group in
+#' the same regression model), the scaled precision is the matrix of
+#' correlations between the variables themselves, i.e. the linkage
+#' disequilibrium (LD) matrix for SNPs. In a linear model y = X beta + e (X:
+#' matrix of the centred variables) with independent errors of variance
+#' sigma^2, V = sigma^2 (X'X)^-1, so
+#' V^-1 = X'X / sigma^2, and scaling X'X to unit diagonal gives the
+#' correlation matrix of the columns of X (the same identity underlies the
+#' joint analysis of Yang et al., 2012). Artificial blocks are thus LD
+#' blocks, and the approximation neglects the LD between blocks, as in Berisa
+#' and Pickrell (2016). The correlations of V itself are those of the inverse
+#' of the LD matrix (minus the partial correlations between variables): they
+#' can be tiny even when the LD is strong (about -1/m with a uniform LD over m
+#' variables), which is why blocks are not chosen on V. Cutting V and
+#' inverting each block would also change the precision within the blocks
+#' (by the block inverse formula, the inverse of a block of V is the block of
+#' V^-1 minus a Schur complement term); when the LD is truly block-diagonal,
+#' both approaches agree.
+#'
+#' *Assumptions and limits.* With covariates, P is the LD after adjustment
+#' for them (usually very close to the raw LD). For logistic regression, V is
+#' approximately (X'WX)^-1 with W the diagonal matrix of p_i (1 - p_i); when
+#' the effects are small, W is nearly constant and P is close to the LD (an
+#' approximation). For Bayesian or penalized estimates (for example with a
+#' Gaussian prior), the precision is X'WX plus the prior precision, i.e. the
+#' LD plus a diagonal term. The identity holds for the LD of the sample used
+#' to estimate the effects, not for a reference panel. For marginal estimates
+#' (one variable at a time), it is V itself that is close to S R S, with S the
+#' diagonal matrix of standard errors and R the LD (Zhu and Stephens, 2017);
+#' MPSG assumes joint estimates.
+#'
+#' *Rules.* Artificial blocks are always the same in all the studies; they
+#' are made on the variables of the group in their order (by position if
+#' `chr` and `pos` are given, otherwise in the order of the data), by the
+#' following rules, in this order:
+#' 1. **Threshold** (`block_threshold = tau`): two variables are linked if
+#'    the absolute value of P exceeds `tau` in at least one study; the blocks
+#'    are the connected components of this graph (they need not be
+#'    contiguous). The largest neglected value of P is at most `tau`; within
+#'    a block nothing is changed. A threshold that separates nothing leaves
+#'    the group unchanged.
+#' 2. **Automatic split** (`blocks = "auto"`): every block (or group) larger
+#'    than `max_group_size` variables is cut into contiguous blocks (in the
+#'    order of its variables) of at most `max_block_size` variables. Among
+#'    such partitions, MPSG chooses the one whose largest neglected value of
+#'    |P| (maximum over the studies) is the smallest; ties are broken by the
+#'    smallest number of blocks, then by the smallest sum of the squared
+#'    neglected values of P, then by the most balanced blocks (for two
+#'    blocks, the cut closest to the middle). The number of blocks is not
+#'    fixed in advance: a few more blocks are used when this avoids cutting
+#'    within strongly linked variables. A group of exactly `max_group_size`
+#'    variables is not cut.
 #' 3. **Blocks set with [set_blocks()]** for a group replace the blocks given
 #'    by these rules for this group.
 #'
-#' The correlations are those of the estimates, taken from the matrices given
-#' (`cov` or `cor`), before any regularization. After the cut, the exact blocks
-#' of the modified matrices are detected in each study, so the blocks used in
-#' the computation may be finer than the artificial ones. For every group cut,
-#' the number and sizes of the blocks, the share of correlation lost (sum,
-#' over the studies in mode ND, of the squared correlations set to zero,
-#' divided by the sum of all the squared correlations between different
-#' variables) and the largest neglected correlation (absolute value, maximum
+#' In each study, the blocks used in the computation are the intersections of
+#' the artificial blocks with the exact blocks. P is computed from the
+#' covariance as used in the computation (after the regularization, if any);
+#' studies in mode D are ignored. Computing P needs the inverse of the whole
+#' covariance of the group (exact block by exact block), once in
+#' `mpsg_data()` to choose the blocks and once in each process of the
+#' computation. Diagonal blocks of a positive definite matrix are positive
+#' definite: no new regularization is needed.
+#'
+#' *Measures and warning.* For every group cut, the number and sizes of the
+#' blocks, the share of correlation lost (sum, over the studies in mode ND,
+#' of the squared values of P set to zero, divided by the sum of all the
+#' squared values of P between different variables) and the largest
+#' neglected correlation (largest absolute value of P set to zero, maximum
 #' over the studies) are recorded: see [group_info()] and
-#' [summary()][summary.mpsg_data]. The statistics of the ad hoc filter are
-#' computed on the data as given and do not depend on the blocks.
+#' [summary()][summary.mpsg_data]. A warning is given when the largest
+#' neglected correlation exceeds `warn_neglected`.
 #'
 #' @section Ad hoc filter:
 #' The statistics of the ad hoc post-selection filter of Sugier et al. (2025)
@@ -170,18 +215,20 @@
 #'   *Artificial blocks*).
 #' @param block_threshold `NULL` (default) or a number `tau` in `[0, 1)`: the
 #'   variables of each group are split into the connected components of the
-#'   graph "absolute correlation above `tau` in at least one study", the
-#'   correlations between components (all at most `tau`) being set to zero
-#'   (an approximation, see the section *Artificial blocks*).
+#'   graph "absolute value of the scaled precision (for joint estimates, the
+#'   correlation between the variables) above `tau` in at least one study",
+#'   the terms of the precision between components being set to zero (an
+#'   approximation, see the section *Artificial blocks*).
 #' @param max_group_size,max_block_size With `blocks = "auto"`: size (number
 #'   of variables) above which a group or block is split, and maximum size of
 #'   the blocks of the split. Defaults 300 and 200.
 #' @param warn_neglected A number in `[0, 1]` (default 0.5): a warning is
 #'   given when the artificial blocks of a group (by `block_threshold`,
 #'   `blocks = "auto"` or [set_blocks()]) neglect a correlation larger than
-#'   this value in absolute value (maximum over the studies). Cutting highly
-#'   correlated joint estimates can change the whole selection, not only that
-#'   of the groups cut. The default value is provisional and will be
+#'   this value in absolute value (value of the scaled precision, maximum over
+#'   the studies; see the section *Artificial blocks*). Cutting strongly
+#'   correlated variables can change the whole selection, not only that of
+#'   the groups cut. The default value is provisional and will be
 #'   recalibrated by simulations.
 #'
 #' @return An object of class `"mpsg_data"`. Use `print()`, `summary()`,
@@ -190,6 +237,19 @@
 #'
 #' @references Sugier, P.-E., Asgari, Y., Sedki, M., Truong, T. and Liquet, B.
 #'   (2025). Biostatistics, 26(1), kxaf037. \doi{10.1093/biostatistics/kxaf037}
+#'
+#' Berisa, T. and Pickrell, J. K. (2016). Approximately independent linkage
+#'   disequilibrium blocks in human populations. Bioinformatics, 32(2),
+#'   283-285. \doi{10.1093/bioinformatics/btv546}
+#'
+#' Yang, J., Ferreira, T., Morris, A. P., Medland, S. E. et al. (2012).
+#'   Conditional and joint multiple-SNP analysis of GWAS summary statistics
+#'   identifies additional variants influencing complex traits. Nature
+#'   Genetics, 44(4), 369-375. \doi{10.1038/ng.2213}
+#'
+#' Zhu, X. and Stephens, M. (2017). Bayesian large-scale multiple regression
+#'   with summary statistics from genome-wide association studies. The Annals
+#'   of Applied Statistics, 11(3), 1561-1592. \doi{10.1214/17-AOAS1046}
 #'
 #' @seealso [mpsg_fit()], [set_blocks()], [study_info()], [group_info()].
 #'
@@ -332,7 +392,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   if (is.null(threshold) && (bs$blocks != "auto" || data$m[[g]] <= bs$max_group_size)) return(data)
   pt <- .rule_partition(data, g, threshold, bs$blocks == "auto", bs$max_group_size, bs$max_block_size)
   if (is.null(pt)) return(data)
-  ap <- .apply_partition(data, g, pt$blocks, pt$rule)
+  ap <- .apply_partition(data, g, pt$blocks, pt$rule, pt$pcors)
   data$pairs[[g]] <- ap$pairs
   data$rule_blocks[g] <- list(ap$record)
   data
@@ -739,25 +799,24 @@ print.mpsg_lazy_cov <- function(x, ...) {
 
 #' Set the blocks of a group yourself
 #'
-#' Splits the variables of a group into blocks, the correlations between
-#' blocks being set to zero (they are ignored in the computation). This makes
-#' the computation of a large group faster and lighter, at the price of an
-#' approximation. The blocks are the same in all the studies.
+#' Splits the variables of a group into blocks, the terms of the precision
+#' (inverse covariance) between blocks being set to zero (they are ignored in
+#' the computation; see the section *Artificial blocks* of [mpsg_data()]).
+#' This makes the computation of a large group faster and lighter, at the
+#' price of an approximation. The blocks are the same in all the studies.
 #'
 #' The blocks are given either explicitly (`blocks`, or `cut_after` for
-#' contiguous blocks), or by a threshold on the correlations for this group
+#' contiguous blocks), or by a threshold on the scaled precision for this group
 #' (`threshold`, as `block_threshold` in [mpsg_data()], followed by the
 #' automatic split if [mpsg_data()] was called with `blocks = "auto"`). They
 #' replace, for this group, the blocks given by the options of
 #' [mpsg_data()]; `blocks = NULL` comes back to these. Given blocks must form
 #' a partition of the variables of the group (each variable in exactly one
-#' block); they need not be contiguous. After the cut, exact blocks (sets of
-#' variables without any correlation between them) are detected again within
-#' each block. The share of correlation lost (sum, over the studies in mode
-#' ND, of the squared correlations between blocks, divided by the sum of all
-#' the squared correlations between different variables) and the largest
-#' neglected correlation (in absolute value, maximum over the studies) are
-#' recorded and shown by [group_info()]. A warning is given when this
+#' block); they need not be contiguous. Within each block, the exact blocks
+#' (sets of variables without any correlation between them) are still used.
+#' The share of correlation lost and the largest neglected correlation,
+#' measured on the scaled precision (see [mpsg_data()]), are recorded and
+#' shown by [group_info()]. A warning is given when this
 #' correlation exceeds `warn_neglected` (see [mpsg_data()]).
 #'
 #' The statistics of the ad hoc filter are not changed: they are computed by
@@ -817,6 +876,7 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
     pt <- .rule_partition(data, g, threshold, identical(bs$blocks, "auto"), bs$max_group_size, bs$max_block_size)
     bl <- if (is.null(pt)) list(seq_len(m)) else pt$blocks
     rule <- if (is.null(pt)) paste0("threshold ", format(threshold)) else pt$rule
+    pcors <- if (is.null(pt)) NULL else pt$pcors
   } else if (!missing(cut_after)) {
     cuts <- .to_positions(cut_after, vars, "cut_after")
     if (any(cuts >= m)) stop("'cut_after': the group cannot be cut after its last variable.", call. = FALSE)
@@ -838,7 +898,7 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
     }
     rule <- "set by the user"
   }
-  ap <- .apply_partition(data, g, .order_partition(bl), rule)
+  ap <- .apply_partition(data, g, .order_partition(bl), rule, if (missing(threshold)) NULL else pcors)
   data$pairs[[g]] <- ap$pairs
   data$user_blocks[g] <- list(ap$record)
   .neglected_warn(data, g)

@@ -14,62 +14,82 @@
 # variables in the group, the blocks ordered by their first variable. In every
 # study, the blocks used in the computation are the intersections of the
 # artificial blocks with the exact blocks of V (the diagonal blocks of V^-1 of
-# different exact blocks are zero); their precision is taken from the inverse
-# of the covariance of the exact block that contains them (`prec_from` of the
-# pair, given to the engine). The ad hoc filter is not affected (it is computed
-# on the data as given).
+# different exact blocks are zero). When a covariance (or correlations) is
+# given, the precision of these blocks is computed here, from the inverse of
+# the covariance of each exact block, and kept in the pair (`prec_blocks`,
+# given to the engine, which does not invert them again); when the precision
+# is given (`prec`), it is read directly. The ad hoc filter is not affected
+# (it is computed on the data as given).
 
 # P comes from a matrix inversion: values that differ by less than this are
 # considered equal (ties of the cutting rule, comparison with a threshold),
 # so that the blocks and the warnings do not depend on rounding errors
 .pcor_tol <- 1e-10
 
-# Scaled precision of a pair (ND): V (with the regularization, if any) is
-# inverted exact block by exact block; zero diagonal
-.pair_pcor <- function(pair) {
+# Is the matrix of a pair (ND) a precision given by the user?
+.is_prec_pair <- function(pair) inherits(pair$lazy, "mpsg_lazy_prec")
+
+# Precision of a pair (ND), symmetrized: the precision given (`prec`), or V
+# (with the regularization, if any) inverted exact block by exact block (zero
+# between exact blocks)
+.pair_prec <- function(pair) {
+  if (.is_prec_pair(pair)) {
+    Q <- .pair_cov(pair)
+    return((Q + t(Q)) / 2)
+  }
   V <- .pair_cov(pair)
   m <- nrow(V)
-  P <- matrix(0, m, m)
+  Q <- matrix(0, m, m)
   ex <- if (is.null(pair$exact_blocks)) list(seq_len(m)) else pair$exact_blocks
   for (e in ex) {
     Pe <- solve(V[e, e, drop = FALSE])
-    P[e, e] <- (Pe + t(Pe)) / 2
+    Q[e, e] <- (Pe + t(Pe)) / 2
   }
-  d <- diag(P)
-  P <- P / sqrt(outer(d, d))
+  Q
+}
+
+# Scaled precision P: precision scaled to unit diagonal, zero diagonal
+.scale_prec <- function(Q) {
+  d <- diag(Q)
+  P <- Q / sqrt(outer(d, d))
   diag(P) <- 0
   P
 }
 
-# Precision of a pair with artificial blocks (used by the preset "paper"): the
-# diagonal blocks of V^-1, each taken from the inverse of the covariance of its
-# parent block (an exact block), zero between the blocks
-.block_precision <- function(V, blocks, prec_from) {
-  m <- nrow(V)
-  P <- matrix(0, m, m)
-  for (e in prec_from) {
-    Pe <- solve(V[e, e, drop = FALSE])
-    Pe <- (Pe + t(Pe)) / 2
-    for (b in blocks) {
-      if (!(b[1] %in% e)) next
-      loc <- match(b, e)
-      P[b, b] <- Pe[loc, loc]
-    }
+# Scaled precision of a pair (ND)
+.pair_pcor <- function(pair) .scale_prec(.pair_prec(pair))
+
+# Precision of a pair (ND) as used in the computation: diagonal blocks of the
+# precision of its blocks, zero between the blocks (used by the preset "paper")
+.pair_block_precision <- function(pair) {
+  m <- pair$lazy$m
+  if (!is.null(pair$prec_blocks)) {
+    Q <- matrix(0, m, m)
+    for (k in seq_along(pair$blocks)) Q[pair$blocks[[k]], pair$blocks[[k]]] <- pair$prec_blocks[[k]]
+    return(Q)
   }
-  P
+  Q <- .pair_prec(pair)
+  if (!is.null(pair$blocks)) {
+    lab <- integer(m)
+    for (k in seq_along(pair$blocks)) lab[pair$blocks[[k]]] <- k
+    Q[outer(lab, lab, "!=")] <- 0
+  }
+  Q
 }
 
-# Scaled precisions of the studies of a group (NULL for a study in mode D)
-.group_pcors <- function(pairs) {
-  lapply(pairs, function(p) if (p$mode == "ND") .pair_pcor(p) else NULL)
+# Precisions of the studies of a group (NULL for a study in mode D)
+.group_precs <- function(pairs) {
+  lapply(pairs, function(p) if (p$mode == "ND") .pair_prec(p) else NULL)
 }
 
 # Maximum over the studies in mode ND of |P| (A) and, if needed, sum over the
-# studies of P^2 (B); NULL if no study is in mode ND
-.cor_summaries <- function(pcors, squares = TRUE) {
+# studies of P^2 (B), P being the scaled precision of each precision of precs;
+# NULL if no study is in mode ND
+.cor_summaries <- function(precs, squares = TRUE) {
   A <- B <- NULL
-  for (P in pcors) {
-    if (is.null(P)) next
+  for (Q in precs) {
+    if (is.null(Q)) next
+    P <- .scale_prec(Q)
     A <- if (is.null(A)) abs(P) else pmax(A, abs(P))
     if (squares) B <- if (is.null(B)) P^2 else B + P^2
   }
@@ -183,22 +203,22 @@
 # Partition of group g from the rules of the data (threshold, then automatic
 # split of the blocks larger than max_group_size), on the scaled precisions;
 # NULL if nothing is cut. threshold: NULL or a number; auto: logical.
-# Returns list(blocks, rule, pcors) (pcors: scaled precisions of the studies,
-# reused to apply the partition).
+# Returns list(blocks, rule, precs) (precs: precisions of the studies, reused
+# to apply the partition).
 .rule_partition <- function(data, g, threshold, auto, max_group_size, max_block_size) {
   m <- data$m[[g]]
   pairs <- data$pairs[[g]]
   if (m <= 1 || !any(vapply(pairs, `[[`, character(1), "mode") == "ND")) return(NULL)
-  pcors <- .group_pcors(pairs)
+  precs <- .group_precs(pairs)
   bl <- list(seq_len(m))
   rule <- character(0)
   if (!is.null(threshold)) {
-    cs <- .cor_summaries(pcors, squares = auto && m > max_group_size)
+    cs <- .cor_summaries(precs, squares = auto && m > max_group_size)
     bl <- .threshold_partition(cs$A, threshold)
     if (length(bl) > 1) rule <- paste0("threshold ", format(threshold))
   }
   if (auto && any(lengths(bl) > max_group_size)) {
-    if (is.null(threshold) || is.null(cs$B)) cs <- .cor_summaries(pcors, squares = TRUE)
+    if (is.null(threshold) || is.null(cs$B)) cs <- .cor_summaries(precs, squares = TRUE)
     nb <- length(bl)
     bl <- unlist(lapply(bl, function(z) {
       if (length(z) > max_group_size) .split_block(z, cs$A, cs$B, max_block_size) else list(z)
@@ -206,7 +226,7 @@
     if (length(bl) > nb) rule <- c(rule, "automatic split")
   }
   if (length(bl) <= 1) return(NULL)
-  list(blocks = .order_partition(bl), rule = paste(rule, collapse = ", "), pcors = pcors)
+  list(blocks = .order_partition(bl), rule = paste(rule, collapse = ", "), precs = precs)
 }
 
 .order_partition <- function(bl) {
@@ -216,19 +236,21 @@
 
 # Blocks used in the computation for every pair of group g: intersections of
 # the blocks of the partition bl with the exact blocks of the pair (NULL: no
-# partition, exact blocks only). When the partition cuts an exact block, the
-# exact blocks are given to the engine as parent blocks (`prec_from`): the
-# precision of a block is then the diagonal block of the precision. pcors:
-# scaled precisions of the studies (computed if NULL). Returns list(pairs,
-# record), record giving the partition and the measures of the approximation
-# (on the scaled precision; NULL without partition).
-.apply_partition <- function(data, g, bl, rule, pcors = NULL) {
+# partition, exact blocks only). When the partition cuts an exact block of a
+# covariance, the precision of every block (diagonal block of the precision)
+# is kept in the pair (`prec_blocks`, in the order of the blocks), so that the
+# engine does not invert the covariance again; when the precision is given
+# (`prec`), the engine reads its diagonal blocks directly. precs: precisions of
+# the studies (computed if NULL). Returns list(pairs, record), record giving
+# the partition and the measures of the approximation (on the scaled
+# precision; NULL without partition).
+.apply_partition <- function(data, g, bl, rule, precs = NULL) {
   pairs <- data$pairs[[g]]
   if (is.null(bl)) {
     for (s in seq_along(pairs)) {
       if (pairs[[s]]$mode != "ND") next
       pairs[[s]]["blocks"] <- list(pairs[[s]]$exact_blocks)
-      pairs[[s]]$prec_from <- NULL
+      pairs[[s]]$prec_blocks <- NULL
     }
     return(list(pairs = pairs, record = NULL))
   }
@@ -242,7 +264,8 @@
                           stringsAsFactors = FALSE)
   for (s in seq_along(pairs)) {
     if (pairs[[s]]$mode != "ND") next
-    P <- if (is.null(pcors)) .pair_pcor(pairs[[s]]) else pcors[[s]]
+    Q <- if (is.null(precs)) .pair_prec(pairs[[s]]) else precs[[s]]
+    P <- .scale_prec(Q)
     tot <- sum(P^2)
     lo <- sum(P[between]^2)
     mx <- if (any(between)) max(abs(P[between])) else 0
@@ -258,7 +281,12 @@
     cells <- .order_partition(unname(split(seq_len(m), (lab - 1L) * max(lab_ex) + lab_ex)))
     pairs[[s]]["blocks"] <- list(if (length(cells) > 1) cells else NULL)
     n_ex <- if (is.null(ex)) 1L else length(ex)
-    pairs[[s]]$prec_from <- if (length(cells) > n_ex) (if (is.null(ex)) list(seq_len(m)) else ex) else NULL
+    if (length(cells) > n_ex && !.is_prec_pair(pairs[[s]])) {
+      pairs[[s]]$prec_blocks <- lapply(cells, function(b) Q[b, b, drop = FALSE])
+    } else {
+      pairs[[s]]$prec_blocks <- NULL
+    }
+    rm(Q, P)
   }
   list(pairs = pairs,
        record = list(blocks = bl, rule = rule, lost_share = if (sum(total) > 0) sum(lost) / sum(total) else 0,
@@ -272,29 +300,60 @@
   if (is.null(v)) 0.5 else v
 }
 
-# Groups whose artificial blocks neglect a correlation above warn_neglected
-# (maximum over the studies), by decreasing largest neglected correlation
-# (equal up to rounding: in the order of the groups)
+.warn_lost_of <- function(data) {
+  v <- data$block_settings$warn_lost
+  if (is.null(v)) 0.2 else v
+}
+
+# Groups whose artificial blocks reach one of the two criteria of the alert,
+# both on the scaled precision: largest neglected correlation (maximum over the
+# studies) at least warn_neglected, or share of correlation lost at least
+# warn_lost (values equal up to rounding, .pcor_tol, reach the threshold).
+# Columns: group, max_neglected, lost_share, by_neglected, by_lost (criteria
+# reached). Ordered by decreasing largest neglected correlation, then
+# decreasing share lost (equal up to rounding: in the order of the groups).
 .neglected_table <- function(data) {
   thr <- .warn_neglected_of(data)
+  thr_lost <- .warn_lost_of(data)
   rows <- lapply(seq_along(data$groups), function(g) {
     cr <- .cut_record(data, g)
-    if (is.null(cr) || !(cr$max_neglected > thr + .pcor_tol)) return(NULL)
-    data.frame(group = data$groups[g], max_neglected = cr$max_neglected, stringsAsFactors = FALSE)
+    if (is.null(cr)) return(NULL)
+    by_neg <- cr$max_neglected >= thr - .pcor_tol
+    by_lost <- cr$lost_share >= thr_lost - .pcor_tol
+    if (!by_neg && !by_lost) return(NULL)
+    data.frame(group = data$groups[g], max_neglected = cr$max_neglected, lost_share = cr$lost_share,
+               by_neglected = by_neg, by_lost = by_lost, stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows)
-  if (is.null(out)) return(data.frame(group = character(0), max_neglected = numeric(0), stringsAsFactors = FALSE))
-  out <- out[order(-signif(out$max_neglected, 10), match(out$group, data$groups)), , drop = FALSE]
+  if (is.null(out)) {
+    return(data.frame(group = character(0), max_neglected = numeric(0), lost_share = numeric(0),
+                      by_neglected = logical(0), by_lost = logical(0), stringsAsFactors = FALSE))
+  }
+  out <- out[order(-signif(out$max_neglected, 10), -signif(out$lost_share, 10), match(out$group, data$groups)), ,
+             drop = FALSE]
   rownames(out) <- NULL
   out
 }
 
-.neglected_message <- function(tab, thr) {
-  sprintf(paste0("Artificial blocks neglect correlations above %s (warn_neglected) in %d group%s: %s. ",
+# Values of the criteria reached by each group of tab: "G1 (neglected 0.6, lost 35.2%)"
+.neglected_labels <- function(tab) {
+  crit <- ifelse(tab$by_neglected & tab$by_lost, sprintf("neglected %.3g, lost %.1f%%", tab$max_neglected, 100 * tab$lost_share),
+                 ifelse(tab$by_neglected, sprintf("neglected %.3g", tab$max_neglected),
+                        sprintf("lost %.1f%%", 100 * tab$lost_share)))
+  sprintf("%s (%s)", tab$group, crit)
+}
+
+.criteria_label <- function(thr, thr_lost) {
+  sprintf("largest neglected correlation at least %s (warn_neglected) or share of correlation lost at least %s (warn_lost)",
+          format(thr), format(thr_lost))
+}
+
+.neglected_message <- function(tab, thr, thr_lost) {
+  sprintf(paste0("Artificial blocks neglect strong correlations in %d group%s (%s): %s. ",
                  "Cutting strongly correlated variables can change the whole selection, not only that of ",
                  "these groups."),
-          format(thr), nrow(tab), if (nrow(tab) > 1) "s" else "",
-          .list_names(sprintf("%s (%.3g)", tab$group, tab$max_neglected), 10))
+          nrow(tab), if (nrow(tab) > 1) "s" else "", .criteria_label(thr, thr_lost),
+          .list_names(.neglected_labels(tab), 10))
 }
 
 # Rows of type "neglected" of the table of warnings, from the current blocks;
@@ -305,17 +364,31 @@
   w <- w[w$type != "neglected", , drop = FALSE]
   tab <- .neglected_table(data)
   if (nrow(tab)) {
+    thr <- format(.warn_neglected_of(data))
+    thr_lost <- format(.warn_lost_of(data))
+    what <- ifelse(tab$by_neglected & tab$by_lost,
+                   sprintf("neglect a correlation of %.3g (at least %s, warn_neglected) and lose %.1f%% of the correlation (at least %s, warn_lost)",
+                           tab$max_neglected, thr, 100 * tab$lost_share, thr_lost),
+                   ifelse(tab$by_neglected,
+                          sprintf("neglect a correlation of %.3g (at least %s, warn_neglected)", tab$max_neglected, thr),
+                          sprintf("lose %.1f%% of the correlation (at least %s, warn_lost)", 100 * tab$lost_share,
+                                  thr_lost)))
     w <- rbind(w, data.frame(group = tab$group, study = NA_character_, type = "neglected",
-                             message = sprintf(paste0("Artificial blocks neglect a correlation of %.3g, above %s ",
-                                                      "(warn_neglected): cutting strongly correlated variables ",
-                                                      "can change the whole selection."),
-                                               tab$max_neglected, format(.warn_neglected_of(data))),
+                             message = paste0("Artificial blocks ", what, ": cutting strongly correlated variables ",
+                                              "can change the whole selection."),
                              stringsAsFactors = FALSE))
   }
   rownames(w) <- NULL
   data$warnings <- w
   data$n_warnings <- as.integer(data$n_warnings - had + (nrow(tab) > 0))
   data
+}
+
+.check_warn_threshold <- function(x, arg) {
+  if (!is.numeric(x) || length(x) != 1 || is.na(x) || x < 0 || x > 1) {
+    stop("'", arg, "' must be a number in [0, 1].", call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 # Checks of the options of the artificial blocks of mpsg_data()

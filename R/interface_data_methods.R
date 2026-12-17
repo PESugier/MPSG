@@ -119,7 +119,7 @@ print.mpsg_data <- function(x, ...) {
               length(x$groups), if (length(x$groups) > 1) "groups" else "group", sum(x$m)))
   cat("Sample sizes: ", paste(sprintf("%s = %s", x$studies, format(x$n, big.mark = ",", trim = TRUE)), collapse = ", "),
       "\n", sep = "")
-  corr <- switch(x$correlations, cov = "covariances", cor = "correlations", none = "none")
+  corr <- switch(x$correlations, cov = "covariances", cor = "correlations", prec = "precisions", none = "none")
   if (x$mode == "diag") corr <- paste(corr, "(ignored: mode = \"diag\")")
   cat("Correlations between the estimates: ", corr,
       if (x$storage %in% c("memory", "files", "memory and files") && x$mode != "diag") paste0(", ", x$storage) else "",
@@ -229,7 +229,8 @@ print.summary.mpsg_data <- function(x, ...) {
         next
       }
       if (ty == "neglected") {
-        cat("  - ", .neglected_message(.neglected_table(x$data), .warn_neglected_of(x$data)), "\n", sep = "")
+        cat("  - ", .neglected_message(.neglected_table(x$data), .warn_neglected_of(x$data), .warn_lost_of(x$data)), "\n",
+            sep = "")
         next
       }
       cat("  - ", wt$message[1], if (length(lab) && ty != "removed") paste0(" [", .list_names(lab, 5), "]") else "", "\n",
@@ -293,7 +294,7 @@ study_info <- function(data, study) {
                  counts = .mode_counts(t),
                  d_incomplete = t$group[grepl("incomplete|singular", t$warnings)],
                  regularized = t$group[t$regularized],
-                 se_cov = t$group[grepl("se_cov", t$warnings)],
+                 se_cov = t$group[grepl("se_cov|se_prec", t$warnings)],
                  asymmetric = t$group[grepl("asymmetric", t$warnings)],
                  several_blocks = t$group[!is.na(t$n_blocks) & t$n_blocks > 1],
                  adhoc_pass = sum(t$pass), table = t, warnings = w),
@@ -309,7 +310,8 @@ print.mpsg_study_info <- function(x, ...) {
   cat("Groups in several blocks: ", .list_names(x$several_blocks), "\n", sep = "")
   cat("Groups in mode D because of missing or unusable correlations: ", .list_names(x$d_incomplete), "\n", sep = "")
   cat("Groups with a regularized covariance (1% of the diagonal added): ", .list_names(x$regularized), "\n", sep = "")
-  cat("Groups where se^2 and the diagonal of the covariance differ: ", .list_names(x$se_cov), "\n", sep = "")
+  cat("Groups where se^2 and the diagonal of the covariance (or of the inverse of the precision) differ: ",
+      .list_names(x$se_cov), "\n", sep = "")
   if (length(x$asymmetric)) cat("Groups with a non-symmetric matrix: ", .list_names(x$asymmetric), "\n", sep = "")
   cat(sprintf("Ad hoc filter: Q above the threshold for %d of the %d groups\n", x$adhoc_pass, x$groups))
   invisible(x)

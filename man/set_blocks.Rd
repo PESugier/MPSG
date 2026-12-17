@@ -47,8 +47,10 @@ block); they need not be contiguous. Within each block, the exact blocks
 (sets of variables without any correlation between them) are still used.
 The share of correlation lost and the largest neglected correlation,
 measured on the scaled precision (see \code{\link[=mpsg_data]{mpsg_data()}}), are recorded and
-shown by \code{\link[=group_info]{group_info()}}. A warning is given when this
-correlation exceeds \code{warn_neglected} (see \code{\link[=mpsg_data]{mpsg_data()}}).
+shown by \code{\link[=group_info]{group_info()}}. A warning is given when this correlation is at
+least \code{warn_neglected} or this share at least \code{warn_lost} (see
+\code{\link[=mpsg_data]{mpsg_data()}}). With covariances (or correlations), the diagonal blocks
+of the precision of the group are computed and kept in the object.
 
 The statistics of the ad hoc filter are not changed: they are computed by
 \code{\link[=mpsg_data]{mpsg_data()}} on the data as given.

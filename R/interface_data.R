@@ -49,18 +49,29 @@
 #' The estimates are assumed to be **joint** estimates: all the variables of a
 #' group are in the same regression model, and their estimates are
 #' correlated. These correlations are given, for every study and every group,
-#' either as covariances (`cov`) or as correlations (`cor`), not both. With
-#' `cor`, the covariance of the estimates of variables `i` and `j` is
+#' as covariances (`cov`), as correlations (`cor`) or as precisions (`prec`,
+#' the inverse of the covariance matrix), only one of the three. With `cor`,
+#' the covariance of the estimates of variables `i` and `j` is
 #' `se_i * se_j * cor(i, j)`. `cor` holds the correlations between the
 #' estimates themselves, not a reference panel of correlations between the
 #' variables.
 #'
-#' `cov` (or `cor`) is a list with one element per study, named by the
-#' studies (or, without names, in the order of the studies); each element is a list with one element per group, named by the
-#' groups, giving either a matrix or the path of an `.rds` file containing the
-#' matrix. Each matrix must have its rows and columns named by the variables;
-#' it may contain other variables, which are ignored. Files are read when
-#' needed, one at a time: the object keeps their paths, not the matrices.
+#' MPSG uses the covariance V only through its inverse, the precision V^-1.
+#' Give `prec` when the precision is what is available, or when the groups
+#' are large and cut into artificial blocks (see the section *Artificial
+#' blocks*): the precision is then used as given, without any inversion
+#' (except for the comparison with `se^2`, see the section *Checks*), and the
+#' artificial blocks are chosen on it and take its diagonal blocks directly.
+#' Exact blocks are then the sets of variables with exactly zero precision
+#' between them.
+#'
+#' `cov` (or `cor`, `prec`) is a list with one element per study, named by
+#' the studies (or, without names, in the order of the studies); each element
+#' is a list with one element per group, named by the groups, giving either a
+#' matrix or the path of an `.rds` file containing the matrix. Each matrix
+#' must have its rows and columns named by the variables; it may contain other
+#' variables, which are ignored. Files are read when needed, one at a time:
+#' the object keeps their paths, not the matrices.
 #'
 #' @section Mode of each group in each study:
 #' * **ND** (non-diagonal): the matrix of the group is given and complete.
@@ -80,6 +91,13 @@
 #'   covariances are used).
 #' * When a covariance matrix cannot be inverted, 1% of its diagonal is added
 #'   to its diagonal, with a warning listing the groups concerned.
+#' * When precisions are given (`prec`), each matrix must be symmetric (a
+#'   matrix that is not is used symmetrized, with a warning) and positive
+#'   definite: otherwise `mpsg_data()` stops with an error, as a precision is
+#'   never regularized. For groups of at most 1,000 variables, `se^2` is
+#'   compared with the diagonal of the inverse of the precision (warning as
+#'   for covariances; the precision is used); for larger groups this
+#'   comparison, which needs an inversion, is not made.
 #'
 #' @section Exact blocks:
 #' If, in a study, the variables of a group split into sets with exactly zero
@@ -164,12 +182,17 @@
 #'
 #' In each study, the blocks used in the computation are the intersections of
 #' the artificial blocks with the exact blocks. P is computed from the
-#' covariance as used in the computation (after the regularization, if any);
-#' studies in mode D are ignored. Computing P needs the inverse of the whole
-#' covariance of the group (exact block by exact block), once in
-#' `mpsg_data()` to choose the blocks and once in each process of the
-#' computation. Diagonal blocks of a positive definite matrix are positive
-#' definite: no new regularization is needed.
+#' covariance as used in the computation (after the regularization, if any),
+#' or directly from the precision when it is given (`prec`); studies in mode
+#' D are ignored. With covariances (or correlations), computing P needs the
+#' inverse of the whole covariance of the group (exact block by exact block),
+#' once, in `mpsg_data()`: for the groups cut, the diagonal blocks of the
+#' precision are then kept in the object (for each study, a memory of the sum
+#' of the squared sizes of the blocks) and used directly by [mpsg_fit()],
+#' even when the covariances are read from files. With precisions given, the
+#' diagonal blocks are read from them when needed. Diagonal blocks of a
+#' positive definite matrix are positive definite: no new regularization is
+#' needed.
 #'
 #' *Measures and warning.* For every group cut, the number and sizes of the
 #' blocks, the share of correlation lost (sum, over the studies in mode ND,
@@ -177,8 +200,15 @@
 #' squared values of P between different variables) and the largest
 #' neglected correlation (largest absolute value of P set to zero, maximum
 #' over the studies) are recorded: see [group_info()] and
-#' [summary()][summary.mpsg_data]. A warning is given when the largest
-#' neglected correlation exceeds `warn_neglected`.
+#' [summary()][summary.mpsg_data]. Both measures are computed on the scaled
+#' precision P. A warning is given when, in a group, the largest neglected
+#' correlation is at least `warn_neglected` (0.5 by default) **or** the share
+#' of correlation lost is at least `warn_lost` (0.2 by default); the warning
+#' gives, for each group, the criteria reached. Both criteria are needed: a
+#' group can lose most of its correlation without neglecting any large
+#' correlation (many moderate correlations between the blocks, as with a
+#' uniform LD), and conversely. Both thresholds are provisional and will be
+#' recalibrated by simulations.
 #'
 #' @section Ad hoc filter:
 #' The statistics of the ad hoc post-selection filter of Sugier et al. (2025)
@@ -186,10 +216,11 @@
 #' correlations (for instance by [set_blocks()]). For each group `g` with
 #' `m_g` variables and each study `s`, `Q_s(g) = beta_s' V_s^-1 beta_s`, where
 #' `V_s` is the covariance of the estimates (diagonal in mode D, regularized
-#' if it had to be). Under the null hypothesis of no association of the group
+#' if it had to be; with `prec`, `V_s^-1` is the precision given, used
+#' directly). Under the null hypothesis of no association of the group
 #' with the study, `Q_s(g)` follows a chi-squared distribution with `m_g`
 #' degrees of freedom; the threshold is its quantile 0.95. [mpsg_fit()]
-#' applies the filter to the groups selected by MPSG. The covariance used for
+#' applies the filter to the groups selected by MPSG. The matrix used for
 #' `Q_s(g)` (column `basis`) is the one given (`"as_given"`), its regularized
 #' version (`"regularized"`) or the diagonal of the variances (`"diagonal"`).
 #'
@@ -197,10 +228,10 @@
 #'   *Input formats*).
 #' @param n Numeric vector: number of individuals of each study, named by the
 #'   studies or in the order of the studies.
-#' @param cov,cor Covariances or correlations between the estimates of the
-#'   variables of each group, in each study (see the section *Correlations
-#'   between the estimates*). Give at most one of them. If both are `NULL`,
-#'   all groups are in mode D.
+#' @param cov,cor,prec Covariances, correlations or precisions (inverses of
+#'   the covariance matrices) of the estimates of the variables of each group,
+#'   in each study (see the section *Correlations between the estimates*).
+#'   Give at most one of them. If all are `NULL`, all groups are in mode D.
 #' @param mode `"auto"` (default): mode chosen for each group and study;
 #'   `"diag"`: mode D everywhere (the correlations are ignored).
 #' @param estimates `"joint"` (default) or `"marginal"`. The method is designed
@@ -224,12 +255,17 @@
 #'   the blocks of the split. Defaults 300 and 200.
 #' @param warn_neglected A number in `[0, 1]` (default 0.5): a warning is
 #'   given when the artificial blocks of a group (by `block_threshold`,
-#'   `blocks = "auto"` or [set_blocks()]) neglect a correlation larger than
-#'   this value in absolute value (value of the scaled precision, maximum over
-#'   the studies; see the section *Artificial blocks*). Cutting strongly
-#'   correlated variables can change the whole selection, not only that of
-#'   the groups cut. The default value is provisional and will be
+#'   `blocks = "auto"` or [set_blocks()]) neglect a correlation at least
+#'   equal to this value in absolute value (value of the scaled precision,
+#'   maximum over the studies; see the section *Artificial blocks*). Cutting
+#'   strongly correlated variables can change the whole selection, not only
+#'   that of the groups cut. The default value is provisional and will be
 #'   recalibrated by simulations.
+#' @param warn_lost A number in `[0, 1]` (default 0.2): a warning is also
+#'   given when the artificial blocks of a group lose a share of correlation
+#'   (computed on the scaled precision, see the section *Artificial blocks*)
+#'   at least equal to this value. The default value is provisional and will
+#'   be recalibrated by simulations.
 #'
 #' @return An object of class `"mpsg_data"`. Use `print()`, `summary()`,
 #'   [study_info()] and [group_info()] to inspect it, [set_blocks()] to set
@@ -271,16 +307,19 @@
 #' summary(dat)
 #' group_info(dat, "A")
 #' @export
-mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "diag"),
+mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, prec = NULL, mode = c("auto", "diag"),
                       estimates = c("joint", "marginal"), ld = NULL, blocks = c("none", "auto"),
-                      block_threshold = NULL, max_group_size = 300, max_block_size = 200, warn_neglected = 0.5) {
+                      block_threshold = NULL, max_group_size = 300, max_block_size = 200, warn_neglected = 0.5,
+                      warn_lost = 0.2) {
   mode <- match.arg(mode)
   estimates <- match.arg(estimates)
   blocks <- match.arg(blocks)
   .check_block_options(block_threshold, max_group_size, max_block_size)
-  .check_warn_neglected(warn_neglected)
-  if (!is.null(cov) && !is.null(cor)) {
-    stop("Give either 'cov' (covariances) or 'cor' (correlations) between the estimates, not both.", call. = FALSE)
+  .check_warn_threshold(warn_neglected, "warn_neglected")
+  .check_warn_threshold(warn_lost, "warn_lost")
+  if (sum(!is.null(cov), !is.null(cor), !is.null(prec)) > 1) {
+    stop("Give only one of 'cov' (covariances), 'cor' (correlations) and 'prec' (precisions) of the estimates.",
+         call. = FALSE)
   }
   w <- .warn_log()
   if (estimates == "marginal") {
@@ -316,8 +355,8 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   }
 
   # 2. correlations
-  type <- if (!is.null(cov)) "cov" else if (!is.null(cor)) "cor" else "none"
-  mats <- if (type == "cov") cov else cor
+  type <- if (!is.null(cov)) "cov" else if (!is.null(cor)) "cor" else if (!is.null(prec)) "prec" else "none"
+  mats <- switch(type, cov = cov, cor = cor, prec = prec, none = NULL)
   if (mode == "diag") mats <- NULL
   src <- .match_matrices(mats, type, studies, groups, w)
 
@@ -361,7 +400,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
     beta = al$beta, se = al$se, chr = al$chr, pos = al$pos, location = loc, pairs = pairs, user_blocks = stats::setNames(vector("list", G), groups),
     rule_blocks = stats::setNames(vector("list", G), groups),
     block_settings = list(blocks = blocks, threshold = block_threshold, max_group_size = max_group_size,
-                          max_block_size = max_block_size, warn_neglected = warn_neglected),
+                          max_block_size = max_block_size, warn_neglected = warn_neglected, warn_lost = warn_lost),
     adhoc = adhoc, removed = al$removed, correlations = type,
     storage = .storage_of(src), mode = mode, estimates = estimates, ld = ld,
     warnings = w$table(), n_warnings = w$count()), class = "mpsg_data")
@@ -375,15 +414,8 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   w$emit()
   dat <- .update_neglected(dat)
   neg <- .neglected_table(dat)
-  if (nrow(neg)) warning(.neglected_message(neg, warn_neglected), call. = FALSE)
+  if (nrow(neg)) warning(.neglected_message(neg, warn_neglected, warn_lost), call. = FALSE)
   dat
-}
-
-.check_warn_neglected <- function(x) {
-  if (!is.numeric(x) || length(x) != 1 || is.na(x) || x < 0 || x > 1) {
-    stop("'warn_neglected' must be a number in [0, 1].", call. = FALSE)
-  }
-  invisible(NULL)
 }
 
 # Partition of group g by the rules of the data (block_settings), applied
@@ -392,7 +424,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   if (is.null(threshold) && (bs$blocks != "auto" || data$m[[g]] <= bs$max_group_size)) return(data)
   pt <- .rule_partition(data, g, threshold, bs$blocks == "auto", bs$max_group_size, bs$max_block_size)
   if (is.null(pt)) return(data)
-  ap <- .apply_partition(data, g, pt$blocks, pt$rule, pt$pcors)
+  ap <- .apply_partition(data, g, pt$blocks, pt$rule, pt$precs)
   data$pairs[[g]] <- ap$pairs
   data$rule_blocks[g] <- list(ap$record)
   data
@@ -573,7 +605,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
 .match_matrices <- function(mats, type, studies, groups, w) {
   out <- stats::setNames(rep(list(list()), length(studies)), studies)
   if (is.null(mats)) return(out)
-  arg <- if (type == "cov") "'cov'" else "'cor'"
+  arg <- paste0("'", type, "'")
   if (is.list(mats) && is.null(names(mats)) && length(mats) == length(studies)) names(mats) <- studies
   if (!is.list(mats) || is.null(names(mats))) {
     stop(arg, " must be a list with one element per study (named by the studies, or in their order), ",
@@ -626,7 +658,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   rn <- rownames(M)
   if (is.null(rn)) rn <- colnames(M)
   if (is.null(rn) || nrow(M) != ncol(M)) {
-    stop("The ", if (type == "cov") "covariance" else "correlation", " matrix of ", where,
+    stop("The ", switch(type, cov = "covariance", cor = "correlation", prec = "precision"), " matrix of ", where,
          " must be square, with its rows and columns named by the variables.", call. = FALSE)
   }
   if (!is.null(colnames(M)) && !is.null(rownames(M)) && !identical(colnames(M), rownames(M))) {
@@ -645,6 +677,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
       "Correlations missing for some variables: the pairs (group, study) concerned are in mode D (diagonal)."))
     return(NULL)
   }
+  if (type == "prec") return(.prepare_prec_pair(x, sub, idx, vars, se, b, group, study, w))
   V <- if (type == "cor") sub * outer(se, se) else sub
   dimnames(V) <- NULL
   d <- diag(V)
@@ -675,6 +708,42 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
   }
   blocks <- .components(V)
   lazy <- .lazy_cov(x, idx, vars, if (type == "cor") se else NULL, ridge)
+  list(pair = list(mode = "ND", lazy = lazy, exact_blocks = blocks, blocks = blocks), Q = Q)
+}
+
+# Largest group for which, with a precision given, se^2 is compared with the
+# diagonal of its inverse (this needs an inversion: skipped above)
+.se_check_max <- 1000
+
+# One pair with the precision given: no inversion (except for the comparison
+# with se^2 in groups of at most .se_check_max variables), no regularization.
+# Q_s = beta' V^-1 beta directly; exact blocks: zeros of the precision.
+.prepare_prec_pair <- function(x, sub, idx, vars, se, b, group, study, w) {
+  where <- paste0("group ", group, ", study ", study)
+  Q0 <- sub
+  dimnames(Q0) <- NULL
+  if (!isSymmetric(Q0)) {
+    w$add(group, study, "asymmetric_prec", "Precision matrices not symmetric (they are used symmetrized).")
+  }
+  Qs <- (Q0 + t(Q0)) / 2
+  R <- if (all(diag(Qs) > 0)) tryCatch(chol(Qs), error = function(e) NULL) else NULL
+  if (is.null(R)) {
+    stop("The precision matrix of ", where, " is not positive definite. A precision given by 'prec' is used as ",
+         "given, without regularization: give a positive definite matrix, or give the covariance with 'cov'.",
+         call. = FALSE)
+  }
+  m <- length(b)
+  if (m <= .se_check_max) {
+    dV <- rowSums(backsolve(R, diag(m))^2)
+    if (max(abs(se^2 - dV) / dV) > 1e-3) {
+      w$add(group, study, "se_prec", paste(
+        "se^2 and the diagonal of the inverse of the precision matrix differ by more than 1e-3 (relative difference);",
+        "the precision matrix is used."))
+    }
+  }
+  Q <- sum(b * (Qs %*% b))
+  blocks <- .components(Qs)
+  lazy <- .lazy_prec(x, idx, vars)
   list(pair = list(mode = "ND", lazy = lazy, exact_blocks = blocks, blocks = blocks), Q = Q)
 }
 
@@ -731,6 +800,14 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, mode = c("auto", "dia
             class = "mpsg_lazy_cov")
 }
 
+# The same for a precision given by the user (`prec`): x[i, j] gives the
+# entries of the precision, as given (the engine uses its diagonal blocks
+# directly, without inversion)
+.lazy_prec <- function(src, idx, vars) {
+  structure(list(src = src, idx = as.integer(idx), vars = vars, se = NULL, ridge = FALSE, m = length(idx)),
+            class = c("mpsg_lazy_prec", "mpsg_lazy_cov"))
+}
+
 .io_cache <- new.env(parent = emptyenv())
 
 .lazy_source <- function(x) {
@@ -783,13 +860,15 @@ dim.mpsg_lazy_cov <- function(x) c(x$m, x$m)
 
 #' @export
 print.mpsg_lazy_cov <- function(x, ...) {
+  what <- if (inherits(x, "mpsg_lazy_prec")) "precision" else "covariance"
   x <- unclass(x)
-  cat("<covariance of ", x$m, " estimates, read on demand from ",
+  cat("<", what, " of ", x$m, " estimates, read on demand from ",
       if (is.character(x$src)) x$src else "a matrix in memory", ">\n", sep = "")
   invisible(x)
 }
 
-# Full covariance matrix of a pair (ND), without blocks
+# Full covariance matrix of a pair (ND), without blocks (the precision when it
+# is given)
 .pair_cov <- function(pair) {
   pair$lazy[seq_len(pair$lazy$m), seq_len(pair$lazy$m)]
 }
@@ -816,8 +895,10 @@ print.mpsg_lazy_cov <- function(x, ...) {
 #' (sets of variables without any correlation between them) are still used.
 #' The share of correlation lost and the largest neglected correlation,
 #' measured on the scaled precision (see [mpsg_data()]), are recorded and
-#' shown by [group_info()]. A warning is given when this
-#' correlation exceeds `warn_neglected` (see [mpsg_data()]).
+#' shown by [group_info()]. A warning is given when this correlation is at
+#' least `warn_neglected` or this share at least `warn_lost` (see
+#' [mpsg_data()]). With covariances (or correlations), the diagonal blocks
+#' of the precision of the group are computed and kept in the object.
 #'
 #' The statistics of the ad hoc filter are not changed: they are computed by
 #' [mpsg_data()] on the data as given.
@@ -876,7 +957,7 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
     pt <- .rule_partition(data, g, threshold, identical(bs$blocks, "auto"), bs$max_group_size, bs$max_block_size)
     bl <- if (is.null(pt)) list(seq_len(m)) else pt$blocks
     rule <- if (is.null(pt)) paste0("threshold ", format(threshold)) else pt$rule
-    pcors <- if (is.null(pt)) NULL else pt$pcors
+    precs <- if (is.null(pt)) NULL else pt$precs
   } else if (!missing(cut_after)) {
     cuts <- .to_positions(cut_after, vars, "cut_after")
     if (any(cuts >= m)) stop("'cut_after': the group cannot be cut after its last variable.", call. = FALSE)
@@ -898,7 +979,7 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
     }
     rule <- "set by the user"
   }
-  ap <- .apply_partition(data, g, .order_partition(bl), rule, if (missing(threshold)) NULL else pcors)
+  ap <- .apply_partition(data, g, .order_partition(bl), rule, if (missing(threshold)) NULL else precs)
   data$pairs[[g]] <- ap$pairs
   data$user_blocks[g] <- list(ap$record)
   .neglected_warn(data, g)
@@ -909,7 +990,7 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
   data <- .update_neglected(data)
   neg <- .neglected_table(data)
   neg <- neg[neg$group == data$groups[g], , drop = FALSE]
-  if (nrow(neg)) warning(.neglected_message(neg, .warn_neglected_of(data)), call. = FALSE)
+  if (nrow(neg)) warning(.neglected_message(neg, .warn_neglected_of(data), .warn_lost_of(data)), call. = FALSE)
   data
 }
 

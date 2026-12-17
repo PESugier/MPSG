@@ -239,8 +239,11 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
   ap <- x$approximation
   if (!is.null(ap) && nrow(ap$above)) {
     k <- nrow(ap$above)
-    lines <- c(lines, sprintf("Approximation: artificial blocks neglect correlations up to %.2g (%d group%s above %s; see summary() of the data)",
-                              ap$max_neglected, k, if (k > 1) "s" else "", format(ap$warn_neglected)))
+    lines <- c(lines, sprintf(paste0("Approximation: artificial blocks neglect correlations up to %.2g and up to %.1f%% of the ",
+                                     "correlation of a group (%d group%s reach%s warn_neglected = %s or warn_lost = %s; ",
+                                     "see summary() of the data)"),
+                              ap$max_neglected, 100 * ap$max_lost, k, if (k > 1) "s" else "", if (k > 1) "" else "es",
+                              format(ap$warn_neglected), format(ap$warn_lost)))
   }
   lines <- c(lines, sprintf("Computed on %d core%s in %s.", x$ncores, if (x$ncores > 1) "s" else "",
                             .fmt_time(x$timing[["elapsed"]])))
@@ -253,8 +256,10 @@ coef.mpsg_fit <- function(object, ...) object$coefficients
 #' stability of the selection of the groups in one line; `summary()` adds the
 #' table of the groups selected by MPSG, the stability of the group selection
 #' and the diagnostics of the computation. When artificial blocks of the data
-#' neglect correlations above `warn_neglected` (see [mpsg_data()]), both add
-#' a line on this approximation and `summary()` names the groups concerned.
+#' reach `warn_neglected` or `warn_lost` in some groups (see the section
+#' *Artificial blocks* of [mpsg_data()]), both add a line on this
+#' approximation and `summary()` names the groups concerned, with the
+#' criteria reached.
 #'
 #' The stability of the group selection (indicative, see [mpsg_fit()]) names
 #' the groups whose status (selected or not) changes with a near-equivalent
@@ -332,9 +337,9 @@ print.summary.mpsg_fit <- function(x, ...) {
               length(f$groups), sum(f$m)))
   ap <- f$approximation
   if (!is.null(ap) && nrow(ap$above)) {
-    cat(sprintf("  Artificial blocks: %d group%s cut; largest neglected correlation above %s (warn_neglected) in: %s\n",
-                ap$n_groups_cut, if (ap$n_groups_cut > 1) "s" else "", format(ap$warn_neglected),
-                .list_names(sprintf("%s (%.3g)", ap$above$group, ap$above$max_neglected), 10)))
+    cat(sprintf("  Artificial blocks: %d group%s cut; %s in: %s\n",
+                ap$n_groups_cut, if (ap$n_groups_cut > 1) "s" else "", .criteria_label(ap$warn_neglected, ap$warn_lost),
+                .list_names(.neglected_labels(ap$above), 10)))
     cat("  Cutting strongly correlated variables can change the whole selection, not only that of these groups.\n")
   }
   cat("\nGroups selected by MPSG:\n")

@@ -131,11 +131,13 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
     class = "mpsg_fit")
 }
 
-# Artificial blocks of the data: largest neglected correlation and groups above warn_neglected
+# Artificial blocks of the data: largest neglected correlation, largest share
+# of correlation lost and groups that reach warn_neglected or warn_lost
 .approximation_info <- function(data) {
   cu <- .cut_summary(data)
   list(n_groups_cut = nrow(cu), max_neglected = if (nrow(cu)) max(cu$max_neglected) else NA_real_,
-       warn_neglected = .warn_neglected_of(data), above = .neglected_table(data))
+       max_lost = if (nrow(cu)) max(cu$lost_share) else NA_real_,
+       warn_neglected = .warn_neglected_of(data), warn_lost = .warn_lost_of(data), above = .neglected_table(data))
 }
 
 .cores_message <- function(data, ncores) {
@@ -149,29 +151,33 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
 }
 
 # Data in the format of the engine: for every group, beta and, for every
-# study, the covariance read on demand (mode ND) or the variances (mode D);
-# blocks used in the computation and parent blocks of their precision, per study
+# study, the covariance (or the precision given) read on demand (mode ND) or
+# the variances (mode D); blocks used in the computation, per study; precision
+# of the blocks when it was computed by mpsg_data() (groups cut into
+# artificial blocks), the covariance of the study being then not given
 .engine_input <- function(data) {
   sumstat <- vector("list", length(data$groups))
   blocks <- vector("list", length(data$groups))
-  prec_from <- vector("list", length(data$groups))
+  prec_blocks <- vector("list", length(data$groups))
   for (g in seq_along(data$groups)) {
     p <- data$pairs[[g]]
-    covar <- lapply(seq_along(p), function(s) if (p[[s]]$mode == "ND") p[[s]]$lazy else unname(data$se[[g]][, s]^2))
+    covar <- lapply(seq_along(p), function(s) {
+      if (p[[s]]$mode == "D") unname(data$se[[g]][, s]^2) else if (is.null(p[[s]]$prec_blocks)) p[[s]]$lazy
+    })
     sumstat[[g]] <- list(beta = data$beta[[g]], covar = covar)
     blocks[[g]] <- lapply(p, function(r) if (r$mode == "ND") r$blocks else NULL)
     names(blocks[[g]]) <- NULL
-    if (any(vapply(p, function(r) !is.null(r$prec_from), logical(1)))) {
-      prec_from[g] <- list(unname(lapply(p, function(r) r$prec_from)))
+    if (any(vapply(p, function(r) !is.null(r$prec_blocks), logical(1)))) {
+      prec_blocks[g] <- list(unname(lapply(p, function(r) r$prec_blocks)))
     }
   }
   names(sumstat) <- data$groups
-  list(sumstat = sumstat, blocks = blocks, prec_from = prec_from)
+  list(sumstat = sumstat, blocks = blocks, prec_blocks = prec_blocks)
 }
 
 .fit_default <- function(data, weights, ncores, control) {
   inp <- .engine_input(data)
-  ed <- .v2_data(inp$sumstat, unname(data$n), blocks = inp$blocks, prec_from = inp$prec_from)
+  ed <- .v2_data(inp$sumstat, unname(data$n), blocks = inp$blocks, prec_blocks = inp$prec_blocks)
   rm(inp)
   f <- .v2_fit(ed, weights, alpha = control$alpha, nlambda = control$nlambda,
                lambda_min_ratio = control$lambda_min_ratio, control = control$engine, ncores = ncores)
@@ -203,13 +209,13 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
         covar[, , s] <- diag(data$se[[g]][, s]^2, m, m)
         converted <- TRUE
       } else {
-        V <- .pair_cov(p[[s]])
-        if (!is.null(p[[s]]$prec_from)) {
-          # artificial blocks: diagonal blocks of the precision, inverted back to a covariance
-          covar[, , s] <- solve(.block_precision(V, p[[s]]$blocks, p[[s]]$prec_from))
+        if (!is.null(p[[s]]$prec_blocks) || .is_prec_pair(p[[s]])) {
+          # artificial blocks (diagonal blocks of the precision) or precision given: inverted to a covariance
+          covar[, , s] <- solve(.pair_block_precision(p[[s]]))
           converted <- TRUE
           next
         }
+        V <- .pair_cov(p[[s]])
         if (!is.null(p[[s]]$blocks)) {
           lab <- integer(m)
           for (k in seq_along(p[[s]]$blocks)) lab[p[[s]]$blocks[[k]]] <- k
@@ -223,7 +229,7 @@ mpsg_fit <- function(data, model = "group-variable", weights = c("adaptive", "st
     list(beta = data$beta[[g]], cov_inv = f_cpp_inv_var(covar))
   })
   if (length(big)) {
-    warning("Preset \"paper\": inputs in mode D or in blocks converted into full matrices for ", length(big),
+    warning("Preset \"paper\": inputs in mode D, in blocks or given as precisions converted into full covariance matrices for ", length(big),
             " group(s) of more than 2,000 variables (", .list_names(big, 5), "); this needs much memory and time.",
             call. = FALSE)
   }

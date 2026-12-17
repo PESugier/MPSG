@@ -135,9 +135,12 @@ test_that("artificial blocks equal to the exact blocks: same blocks and results,
 test_that("a fit with artificial blocks is the fit on the covariance [block-diag((V^-1)_bb)]^-1 given by hand", {
   d <- mpsg_data(x$long, n = x$n, cov = x$cov, block_threshold = 0.05)
   expect_identical(d$pairs$G1$S1$blocks, list(1:6, 7:12))
-  expect_identical(d$pairs$G1$S1$prec_from, list(1:12))
+  # the precision of the blocks is kept in the object: the diagonal blocks of V^-1
+  Q <- solve(unname(x$cov$S1$G1))
+  Q <- (Q + t(Q)) / 2
+  expect_identical(d$pairs$G1$S1$prec_blocks, list(Q[1:6, 1:6], Q[7:12, 7:12]))
   dz <- mpsg_data(x$long, n = x$n, cov = cov_block_precision(x$cov, list(1:6, 7:12)))
-  expect_null(dz$pairs$G1$S1$prec_from)
+  expect_null(dz$pairs$G1$S1$prec_blocks)
   for (w in c("adaptive", "standard")) {
     f1 <- mpsg_fit(d, weights = w, control = ctrl)
     f2 <- mpsg_fit(dz, weights = w, control = ctrl)
@@ -160,7 +163,9 @@ test_that("a fit with artificial blocks is the fit on the covariance [block-diag
 test_that("the precision of a block is the diagonal block of the precision, not the inverse of the block of V", {
   d <- mpsg_data(x$long, n = x$n, cov = x$cov, block_threshold = 0.05)
   inp <- E$.engine_input(d)
-  ed <- E$.v2_data(inp$sumstat, unname(d$n), blocks = inp$blocks, prec_from = inp$prec_from)
+  # the covariance of a study with kept precision blocks is not given to the engine
+  expect_null(inp$sumstat[[1]]$covar[[1]])
+  ed <- E$.v2_data(inp$sumstat, unname(d$n), blocks = inp$blocks, prec_blocks = inp$prec_blocks)
   pg <- E$.v2_prep_group(ed$groups[[1]], ed$n_s, adaptive = FALSE, alphas = 0.5)
   Q <- solve(unname(x$cov$S1$G1))
   for (k in 1:2) {
@@ -217,10 +222,15 @@ test_that("rounding errors of the scaled precision change neither the blocks nor
   expect_length(r$cuts, 1)
   # values equal to the threshold up to rounding are not above it
   expect_length(E$.threshold_partition(noisy, 0.5), n)
+  # the alert is given from the threshold on (at least warn_neglected or warn_lost), up to rounding
   d <- mpsg_data(x$long, n = x$n, cov = x$cov)
-  d$rule_blocks$G1 <- list(max_neglected = 0.5 + 1e-13)
-  d$rule_blocks$G2 <- list(max_neglected = 0.5 + 1e-6)
-  expect_identical(E$.neglected_table(d)$group, "G2")
+  d$rule_blocks$G1 <- list(max_neglected = 0.5 - 1e-13, lost_share = 0)
+  d$rule_blocks$G2 <- list(max_neglected = 0.5 - 1e-6, lost_share = 0.2 - 1e-13)
+  d$rule_blocks$G3 <- list(max_neglected = 0.5 - 1e-6, lost_share = 0.2 - 1e-6)
+  tab <- E$.neglected_table(d)
+  expect_identical(tab$group, c("G1", "G2"))
+  expect_identical(tab$by_neglected, c(TRUE, FALSE))
+  expect_identical(tab$by_lost, c(FALSE, TRUE))
 })
 
 test_that("rule of the cut: maximum over the studies", {
@@ -281,7 +291,7 @@ test_that("rule of the cut: blocks of LD built through V = D^1/2 LD^-1 D^1/2, cu
   }
 })
 
-test_that("uniform LD (E3-bis in small): a threshold of 0.05 cuts nothing; the automatic split warns above the LD", {
+test_that("uniform LD (E3-bis in small): a threshold of 0.05 cuts nothing; the automatic split warns", {
   m <- 400
   v <- paste0("v", seq_len(m))
   set.seed(6)
@@ -298,11 +308,19 @@ test_that("uniform LD (E3-bis in small): a threshold of 0.05 cuts nothing; the a
   d <- mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.5), block_threshold = 0.05)
   expect_null(d$rule_blocks$A)
   expect_null(d$pairs$A$S1$blocks)
+  # LD 0.5, the case of E3-bis: both criteria are reached (0.5 is at least warn_neglected; about half of the
+  # correlation is lost)
+  expect_warning(d1 <- mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.5), blocks = "auto"),
+                 "in 1 group .*: A \\(neglected 0.5, lost 50.1%\\)")
+  expect_identical(lengths(d1$rule_blocks$A$blocks), c(200L, 200L))
+  expect_equal(d1$rule_blocks$A$lost_share, 200 * 200 * 2 / (400 * 399), tolerance = 1e-8)
   expect_warning(d2 <- mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.6), blocks = "auto"),
-                 "in 1 group: A \\(0.6\\)")
-  expect_identical(lengths(d2$rule_blocks$A$blocks), c(200L, 200L))
+                 "in 1 group .*: A \\(neglected 0.6, lost 50.1%\\)")
   expect_equal(d2$rule_blocks$A$max_neglected, 0.6, tolerance = 1e-8)
-  expect_no_warning(mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.4), blocks = "auto"))
+  # LD 0.4: only the share lost is reached
+  expect_warning(mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.4), blocks = "auto"),
+                 "in 1 group .*: A \\(lost 50.1%\\)")
+  expect_no_warning(mpsg_data(long, n = c(S1 = 2000, S2 = 2000), cor = mk(0.4), blocks = "auto", warn_lost = 0.6))
 })
 
 test_that("set_blocks has priority over the rules of mpsg_data(); invalid partitions are refused", {
@@ -337,9 +355,17 @@ test_that("artificial blocks within exact blocks: intersections, precision taken
   y <- sim_blocks(cross = c(0, 0.03))
   d <- suppressWarnings(set_blocks(mpsg_data(y$long, n = y$n, cov = y$cov), "G1", cut_after = 3))
   expect_identical(d$pairs$G1$S1$blocks, list(1:3, 4:6, 7:12))      # S1: exact blocks 1:6 and 7:12
-  expect_identical(d$pairs$G1$S1$prec_from, list(1:6, 7:12))
+  Q1 <- matrix(0, 12, 12)
+  V1 <- unname(y$cov$S1$G1)
+  for (e in list(1:6, 7:12)) {
+    Qe <- solve(V1[e, e])
+    Q1[e, e] <- (Qe + t(Qe)) / 2
+  }
+  expect_identical(d$pairs$G1$S1$prec_blocks, list(Q1[1:3, 1:3], Q1[4:6, 4:6], Q1[7:12, 7:12]))
   expect_identical(d$pairs$G1$S2$blocks, list(1:3, 4:12))
-  expect_identical(d$pairs$G1$S2$prec_from, list(1:12))
+  expect_length(d$pairs$G1$S2$prec_blocks, 2)
+  # groups not cut keep no precision
+  expect_null(d$pairs$G2$S1$prec_blocks)
   f1 <- mpsg_fit(d, control = ctrl)
   cz <- y$cov
   cz$S1 <- cov_block_precision(y$cov["S1"], list(1:3, 4:6, 7:12))$S1
@@ -368,7 +394,7 @@ test_that("artificial blocks with matrices in .rds files give the results obtain
     dm <- suppressWarnings(do.call(mpsg_data, c(list(x$long, n = x$n, cor = x$cor), opt)))
     df <- suppressWarnings(do.call(mpsg_data, c(list(x$long, n = x$n, cor = files), opt)))
     expect_identical(lapply(df$pairs, lapply, `[[`, "blocks"), lapply(dm$pairs, lapply, `[[`, "blocks"))
-    expect_identical(lapply(df$pairs, lapply, `[[`, "prec_from"), lapply(dm$pairs, lapply, `[[`, "prec_from"))
+    expect_identical(lapply(df$pairs, lapply, `[[`, "prec_blocks"), lapply(dm$pairs, lapply, `[[`, "prec_blocks"))
     expect_identical(df$rule_blocks, dm$rule_blocks)
     E$.io_clear()
     same_fit(mpsg_fit(df, control = ctrl), mpsg_fit(dm, control = ctrl))
@@ -431,31 +457,60 @@ test_that("warning on large neglected correlations: not given below warn_neglect
   expect_false(any(grepl("Approximation|Artificial blocks", capture.output(print(summary(f))))))
 })
 
-test_that("warning on large neglected correlations: given above warn_neglected, shown everywhere", {
+test_that("warning on large neglected correlations: given from warn_neglected or warn_lost on, shown everywhere", {
+  crit <- paste0("\\(largest neglected correlation at least 0.5 \\(warn_neglected\\) or share of correlation lost at ",
+                 "least 0.2 \\(warn_lost\\)\\)")
   expect_warning(d <- mpsg_data(x$long, n = x$n, cov = x$cov, blocks = "auto", max_group_size = 10, max_block_size = 4),
-                 "neglect correlations above 0.5 \\(warn_neglected\\) in 3 groups: G1 \\(0.6\\), G2 \\(0.6\\), G3 \\(0.6\\)\\. Cutting")
+                 paste0("neglect strong correlations in 3 groups ", crit, ": G1 \\(neglected 0.6, lost 30.3%\\), ",
+                        "G2 \\(neglected 0.6, lost 30.3%\\), G3 \\(neglected 0.6, lost 30.3%\\)\\. Cutting"))
   expect_identical(d$n_warnings, 1L)
   expect_output(print(d), "Warnings: 1 \\(see summary\\(\\)\\)")
-  expect_output(print(summary(d)), "neglect correlations above 0.5 \\(warn_neglected\\) in 3 groups")
-  expect_output(print(group_info(d, "G2")), "neglect a correlation of 0.6, above 0.5")
+  expect_output(print(summary(d)), paste0("neglect strong correlations in 3 groups ", crit))
+  expect_output(print(group_info(d, "G2")),
+                "neglect a correlation of 0.6 \\(at least 0.5, warn_neglected\\) and lose 30.3% of the correlation \\(at least 0.2, warn_lost\\)")
   f <- mpsg_fit(d, control = ctrl)
-  expect_output(print(f), paste0("Approximation: artificial blocks neglect correlations up to 0.6 \\(3 groups above 0.5; ",
+  expect_output(print(f), paste0("Approximation: artificial blocks neglect correlations up to 0.6 and up to 30.3% of the ",
+                                 "correlation of a group \\(3 groups reach warn_neglected = 0.5 or warn_lost = 0.2; ",
                                  "see summary\\(\\) of the data\\)"))
   out <- capture.output(print(summary(f)))
   expect_true(any(grepl("Approximation: artificial blocks neglect correlations up to 0.6", out)))
-  expect_true(any(grepl("Artificial blocks: 3 groups cut; largest neglected correlation above 0.5", out)))
+  expect_true(any(grepl(paste0("Artificial blocks: 3 groups cut; largest neglected correlation at least 0.5 \\(warn_neglected\\) ",
+                               "or share of correlation lost at least 0.2 \\(warn_lost\\) in: G1 \\(neglected 0.6, lost 30.3%\\)"), out)))
   # at most 10 groups named
-  tab <- data.frame(group = paste0("G", 1:12), max_neglected = seq(0.9, 0.6, length.out = 12))
-  expect_match(E$.neglected_message(tab, 0.5), "G10 \\(0.655\\), \\.\\.\\. \\(12 in all\\)\\. Cutting")
+  tab <- data.frame(group = paste0("G", 1:12), max_neglected = seq(0.9, 0.6, length.out = 12), lost_share = 0.1,
+                    by_neglected = TRUE, by_lost = FALSE)
+  expect_match(E$.neglected_message(tab, 0.5, 0.2), "G10 \\(neglected 0.655\\), \\.\\.\\. \\(12 in all\\)\\. Cutting")
+})
+
+test_that("warning on artificial blocks: each criterion alone, both, none, and equality with the threshold", {
+  # x: cut between the two sets (cross 0.03 / 0.01): neglected 0.03, share lost small
+  cut6 <- function(...) mpsg_data(x$long, n = x$n, cov = x$cov, block_threshold = 0.05, ...)
+  d <- cut6()
+  r <- d$rule_blocks$G1
+  expect_lt(r$lost_share, 0.2)
+  # none
+  expect_no_warning(cut6())
+  # neglected only (warn_neglected below 0.03; warn_lost at 1)
+  expect_warning(cut6(warn_neglected = 0.02, warn_lost = 1), "G1 \\(neglected 0.03\\), G2")
+  # lost only
+  expect_warning(cut6(warn_lost = r$lost_share / 2), "G1 \\(lost [0-9.]+%\\)")
+  # both
+  expect_warning(dd <- cut6(warn_neglected = 0.02, warn_lost = r$lost_share / 2), "G1 \\(neglected 0.03, lost [0-9.]+%\\)")
+  expect_identical(E$.neglected_table(dd)$by_neglected, rep(TRUE, 3))
+  # equality with the threshold triggers the warning (values computed, equal up to rounding)
+  expect_warning(cut6(warn_neglected = 0.03, warn_lost = 1), "G1 \\(neglected 0.03\\)")
+  expect_warning(cut6(warn_lost = r$lost_share), "G1 \\(lost")
+  expect_error(cut6(warn_lost = -0.1), "'warn_lost' must be a number in \\[0, 1\\]")
+  expect_error(cut6(warn_lost = c(0.1, 0.2)), "'warn_lost'")
 })
 
 test_that("warning on large neglected correlations: the value of warn_neglected", {
   expect_warning(mpsg_data(x$long, n = x$n, cov = x$cov, blocks = "auto", max_group_size = 10, max_block_size = 6,
-                           warn_neglected = 0.02), "above 0.02 \\(warn_neglected\\) in 3 groups")
+                           warn_neglected = 0.02), "in 3 groups \\(largest neglected correlation at least 0.02")
   expect_no_warning(mpsg_data(x$long, n = x$n, cov = x$cov, blocks = "auto", max_group_size = 10, max_block_size = 4,
-                              warn_neglected = 0.7))
+                              warn_neglected = 0.7, warn_lost = 0.5))
   expect_no_warning(mpsg_data(x$long, n = x$n, cov = x$cov, blocks = "auto", max_group_size = 10, max_block_size = 4,
-                              warn_neglected = 1))
+                              warn_neglected = 1, warn_lost = 1))
   expect_error(mpsg_data(x$long, n = x$n, cov = x$cov, warn_neglected = 1.5), "\\[0, 1\\]")
   expect_error(mpsg_data(x$long, n = x$n, cov = x$cov, warn_neglected = NA), "\\[0, 1\\]")
 })
@@ -463,10 +518,10 @@ test_that("warning on large neglected correlations: the value of warn_neglected"
 test_that("warning on large neglected correlations with set_blocks()", {
   d <- mpsg_data(x$long, n = x$n, cov = x$cov)
   expect_no_warning(d1 <- set_blocks(d, "G1", cut_after = 6))
-  expect_warning(d2 <- set_blocks(d1, "G2", cut_after = 3), "in 1 group: G2 \\(0.6\\)\\.")
+  expect_warning(d2 <- set_blocks(d1, "G2", cut_after = 3), "in 1 group .*: G2 \\(neglected 0.6\\)\\.")
   expect_identical(d2$n_warnings, 1L)
   expect_identical(d2$warnings$group[d2$warnings$type == "neglected"], "G2")
-  expect_warning(d3 <- set_blocks(d2, "G3", cut_after = 2), "in 1 group: G3 \\(0.6\\)\\.")
+  expect_warning(d3 <- set_blocks(d2, "G3", cut_after = 2), "in 1 group .*: G3 \\(neglected 0.6\\)\\.")
   expect_identical(d3$n_warnings, 1L)
   expect_identical(d3$warnings$group[d3$warnings$type == "neglected"], c("G2", "G3"))
   expect_no_warning(d4 <- set_blocks(d3, "G2", blocks = NULL))
@@ -474,9 +529,11 @@ test_that("warning on large neglected correlations with set_blocks()", {
   expect_identical(d5$warnings, d$warnings)
   expect_identical(d5$n_warnings, 0L)
   expect_output(print(d5), "Warnings: 0")
-  # the value given to mpsg_data() is used by set_blocks()
-  d6 <- mpsg_data(x$long, n = x$n, cov = x$cov, warn_neglected = 0.7)
+  # the values given to mpsg_data() are used by set_blocks()
+  d6 <- mpsg_data(x$long, n = x$n, cov = x$cov, warn_neglected = 0.7, warn_lost = 0.9)
   expect_no_warning(set_blocks(d6, "G2", cut_after = 3))
+  d7 <- mpsg_data(x$long, n = x$n, cov = x$cov, warn_neglected = 0.7)
+  expect_warning(set_blocks(d7, "G2", blocks = list(seq(1, 11, 2), seq(2, 12, 2))), "G2 \\(lost [0-9.]+%\\)")
 })
 
 test_that("without artificial blocks, no line on the approximation and the same results", {

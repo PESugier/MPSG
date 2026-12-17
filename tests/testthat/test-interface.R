@@ -53,7 +53,7 @@ test_that("cov and cor give the same results; both together are refused", {
   f2 <- mpsg_fit(d2, control = small_ctrl)
   expect_identical(f1$selected, f2$selected)
   expect_equal(f1$MIC, f2$MIC, tolerance = 1e-10)
-  expect_error(mpsg_data(x$long, n = x$n, cov = x$cov, cor = x$cor), "not both")
+  expect_error(mpsg_data(x$long, n = x$n, cov = x$cov, cor = x$cor), "only one of 'cov'.*'cor'.*'prec'")
 })
 
 test_that("modes are chosen per group and study; missing correlations give mode D with a warning", {

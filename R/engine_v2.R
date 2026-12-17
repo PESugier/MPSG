@@ -33,10 +33,11 @@
 # ignored) or their variances (mode "D": kept as vectors, no m x m matrix is
 # ever created). Modes may differ between the studies of a group. With blocks,
 # the precision of a block is by default the inverse of the block of the
-# covariance; with `prec_from` (parent blocks, each a union of blocks), it is
-# the block of the inverse of the covariance of its parent block, i.e. the
-# diagonal block of the precision: only the terms of the precision between
-# blocks are then neglected.
+# covariance; with `prec_blocks` (the diagonal blocks of the precision, computed
+# by the caller), it is the given block, and only the terms of the precision
+# between blocks are neglected. When the matrix of a study is a precision
+# given by the user (class "mpsg_lazy_prec"), the precision of a block is its
+# diagonal block, read without inversion.
 #
 # Parallelism and memory. With ncores > 1, the groups are assigned once to the
 # worker processes (fixed assignment balanced by an estimated cost, largest
@@ -86,13 +87,12 @@ NULL
 # group): a list of index vectors forming a partition of 1..m, used for every ND
 # study, or a list of S such lists (NULL for one block). With blocks, the
 # correlations between blocks are ignored (exact when they are zero).
-# Optional `prec_from` (in the group, or in the argument prec_from, one element
-# per group): a list of S elements, each NULL or a partition of 1..m into parent
-# blocks, every block of the study being contained in a parent block; the
-# precision of a block is then taken from the inverse of the covariance of its
-# parent block.
+# Optional `prec_blocks` (in the group, or in the argument prec_blocks, one
+# element per group): a list of S elements, each NULL or a list of matrices, the
+# precision of every block of the study (in the order of its blocks); the
+# covariance of such a study is then not used and may be NULL.
 # Nothing is copied: the arrays given by the caller are kept as they are.
-.v2_data <- function(sumstat, n_s, blocks = NULL, prec_from = NULL) {
+.v2_data <- function(sumstat, n_s, blocks = NULL, prec_blocks = NULL) {
   G <- length(sumstat)
   if (G == 0) stop("No group of variables.")
   S <- length(n_s)
@@ -119,7 +119,9 @@ NULL
       if (is.list(cov)) {
         if (length(cov) != S) stop("Group ", g, ": covar must have one element per study.")
         for (s in seq_len(S)) {
-          if (is.null(dim(cov[[s]]))) {
+          if (is.null(cov[[s]])) {
+            next   # precision given by prec_blocks (checked below)
+          } else if (is.null(dim(cov[[s]]))) {
             v <- as.numeric(cov[[s]])
             if (length(v) != m || any(!is.finite(v) | v <= 0)) stop("Group ", g, ", study ", s, ": variances must be positive.")
             if (is.null(inv_diag)) inv_diag <- matrix(NA_real_, m, S)
@@ -136,10 +138,17 @@ NULL
       stop("Group ", g, ": covar, cov_inv or var is required.")
     }
     bl <- if (!is.null(blocks)) blocks[[g]] else x$blocks
-    pf <- if (!is.null(prec_from)) prec_from[[g]] else x$prec_from
+    pb <- if (!is.null(prec_blocks)) prec_blocks[[g]] else x$prec_blocks
     groups[[g]] <- list(beta = b, m = m, S = S, mode = mode, inv_diag = inv_diag, covar = cov, cov_inv = ci,
                         blocks = .v2_check_blocks(bl, m, S, g))
-    if (!is.null(pf)) groups[[g]]$prec_from <- .v2_check_prec_from(pf, groups[[g]]$blocks, m, S, g)
+    if (!is.null(pb)) groups[[g]]$prec_blocks <- .v2_check_prec_blocks(pb, groups[[g]]$blocks, mode, m, S, g)
+    if (is.list(cov)) {
+      for (s in seq_len(S)) {
+        if (is.null(cov[[s]]) && is.null(groups[[g]]$prec_blocks[[s]])) {
+          stop("Group ", g, ", study ", s, ": a covariance or the precision of the blocks is required.")
+        }
+      }
+    }
   }
   m <- vapply(groups, `[[`, numeric(1), "m")
   list(groups = groups, n_s = as.numeric(n_s), S = S, G = G, m = m,
@@ -165,25 +174,19 @@ NULL
 }
 
 
-# Parent blocks of the precision, one element per study (NULL: none); every
-# block of the study must be contained in a parent block
-.v2_check_prec_from <- function(pf, blocks, m, S, g) {
-  if (length(pf) != S) stop("Group ", g, ": prec_from must have one element per study.")
+# Precision of the blocks, one element per study (NULL: none): one square
+# matrix per block of the study, of the size of the block
+.v2_check_prec_blocks <- function(pb, blocks, mode, m, S, g) {
+  if (length(pb) != S) stop("Group ", g, ": prec_blocks must have one element per study.")
   for (s in seq_len(S)) {
-    if (is.null(pf[[s]])) next
-    lab <- integer(m)
-    for (k in seq_along(pf[[s]])) lab[pf[[s]][[k]]] <- k
-    all_idx <- unlist(pf[[s]])
-    if (length(all_idx) != m || !setequal(all_idx, seq_len(m))) {
-      stop("Group ", g, ", study ", s, ": the parent blocks must form a partition of the variables of the group.")
-    }
+    if (is.null(pb[[s]])) next
+    if (mode[s] != "ND") stop("Group ", g, ", study ", s, ": prec_blocks is given for a study in mode D.")
     bl <- if (is.null(blocks[[s]])) list(seq_len(m)) else blocks[[s]]
-    if (!all(vapply(bl, function(i) length(unique(lab[i])) == 1L, logical(1)))) {
-      stop("Group ", g, ", study ", s, ": every block must be contained in a parent block.")
-    }
-    pf[[s]] <- lapply(pf[[s]], as.integer)
+    ok <- length(pb[[s]]) == length(bl) &&
+      all(vapply(seq_along(bl), function(k) identical(as.integer(dim(pb[[s]][[k]])), rep(length(bl[[k]]), 2L)), logical(1)))
+    if (!ok) stop("Group ", g, ", study ", s, ": prec_blocks must give one matrix per block, of the size of the block.")
   }
-  pf
+  pb
 }
 
 
@@ -194,6 +197,9 @@ NULL
   k <- length(idx)
   if (!is.null(gd$cov_inv)) {
     mk <- matrix(gd$cov_inv[idx, idx, s], k, k)
+  } else if (is.list(gd$covar) && inherits(gd$covar[[s]], "mpsg_lazy_prec")) {
+    # precision given by the user: its diagonal block
+    mk <- matrix(gd$covar[[s]][idx, idx], k, k)
   } else if (is.list(gd$covar)) {
     mk <- solve(matrix(gd$covar[[s]][idx, idx], k, k))
   } else {
@@ -205,8 +211,7 @@ NULL
 # Prepared group: per study, type "D" (vector d = diagonal of V^-1) or "ND" (list
 # of blocks, each with idx, eigenvectors Q and eigenvalues d of V^-1); c2 = 2 V^-1
 # beta (m x S); weights; lambda_max,g for every alpha; MIC contribution of zero.
-# With parent blocks (gd$prec_from), the precision of a block is the block of the
-# inverse of the covariance of its parent block.
+# With gd$prec_blocks, the precision of a block is the one given.
 .v2_prep_group <- function(gd, n_s, adaptive, alphas) {
   b <- gd$beta
   m <- gd$m
@@ -221,28 +226,10 @@ NULL
     } else {
       idx_list <- if (is.null(gd$blocks[[s]])) list(seq_len(m)) else gd$blocks[[s]]
       bl <- vector("list", length(idx_list))
-      pf <- gd$prec_from[[s]]
-      if (!is.null(pf)) {
-        parent <- integer(m)
-        for (k in seq_along(pf)) parent[pf[[k]]] <- k
-        of_block <- vapply(idx_list, function(i) parent[i[1]], integer(1))
-        inv_parent <- NULL
-        cur <- 0L
-      }
-      # with parent blocks, parent by parent: each is inverted once
-      for (j in if (is.null(pf)) seq_along(idx_list) else order(of_block)) {
+      pb <- gd$prec_blocks[[s]]
+      for (j in seq_along(idx_list)) {
         idx <- idx_list[[j]]
-        if (is.null(pf)) {
-          mk <- .v2_block_inv(gd, s, idx)
-        } else {
-          k <- of_block[j]
-          if (k != cur) {
-            inv_parent <- .v2_block_inv(gd, s, pf[[k]])
-            cur <- k
-          }
-          loc <- match(idx, pf[[k]])
-          mk <- inv_parent[loc, loc, drop = FALSE]
-        }
+        mk <- if (is.null(pb)) .v2_block_inv(gd, s, idx) else pb[[j]]
         e <- eigen(mk, symmetric = TRUE)
         c2[idx, s] <- 2 * (mk %*% b[idx, s])
         bl[[j]] <- list(idx = idx, Q = e$vectors, d = e$values)
@@ -371,7 +358,6 @@ NULL
     } else {
       sz <- if (is.null(gd$blocks[[s]])) gd$m else lengths(gd$blocks[[s]])
       cst <- cst + sum(sz^3 + 300 * sz^2)
-      if (!is.null(gd$prec_from[[s]])) cst <- cst + sum(lengths(gd$prec_from[[s]])^3)
     }
   }
   cst

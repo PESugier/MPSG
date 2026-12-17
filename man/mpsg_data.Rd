@@ -9,6 +9,7 @@ mpsg_data(
   n,
   cov = NULL,
   cor = NULL,
+  prec = NULL,
   mode = c("auto", "diag"),
   estimates = c("joint", "marginal"),
   ld = NULL,
@@ -16,7 +17,8 @@ mpsg_data(
   block_threshold = NULL,
   max_group_size = 300,
   max_block_size = 200,
-  warn_neglected = 0.5
+  warn_neglected = 0.5,
+  warn_lost = 0.2
 )
 }
 \arguments{
@@ -26,10 +28,10 @@ mpsg_data(
 \item{n}{Numeric vector: number of individuals of each study, named by the
 studies or in the order of the studies.}
 
-\item{cov, cor}{Covariances or correlations between the estimates of the
-variables of each group, in each study (see the section \emph{Correlations
-between the estimates}). Give at most one of them. If both are \code{NULL},
-all groups are in mode D.}
+\item{cov, cor, prec}{Covariances, correlations or precisions (inverses of
+the covariance matrices) of the estimates of the variables of each group,
+in each study (see the section \emph{Correlations between the estimates}).
+Give at most one of them. If all are \code{NULL}, all groups are in mode D.}
 
 \item{mode}{\code{"auto"} (default): mode chosen for each group and study;
 \code{"diag"}: mode D everywhere (the correlations are ignored).}
@@ -60,12 +62,18 @@ the blocks of the split. Defaults 300 and 200.}
 
 \item{warn_neglected}{A number in \verb{[0, 1]} (default 0.5): a warning is
 given when the artificial blocks of a group (by \code{block_threshold},
-\code{blocks = "auto"} or \code{\link[=set_blocks]{set_blocks()}}) neglect a correlation larger than
-this value in absolute value (value of the scaled precision, maximum over
-the studies; see the section \emph{Artificial blocks}). Cutting strongly
-correlated variables can change the whole selection, not only that of
-the groups cut. The default value is provisional and will be
+\code{blocks = "auto"} or \code{\link[=set_blocks]{set_blocks()}}) neglect a correlation at least
+equal to this value in absolute value (value of the scaled precision,
+maximum over the studies; see the section \emph{Artificial blocks}). Cutting
+strongly correlated variables can change the whole selection, not only
+that of the groups cut. The default value is provisional and will be
 recalibrated by simulations.}
+
+\item{warn_lost}{A number in \verb{[0, 1]} (default 0.2): a warning is also
+given when the artificial blocks of a group lose a share of correlation
+(computed on the scaled precision, see the section \emph{Artificial blocks})
+at least equal to this value. The default value is provisional and will
+be recalibrated by simulations.}
 }
 \value{
 An object of class \code{"mpsg_data"}. Use \code{print()}, \code{summary()},
@@ -117,18 +125,29 @@ are kept in the order in which they first appear.
 The estimates are assumed to be \strong{joint} estimates: all the variables of a
 group are in the same regression model, and their estimates are
 correlated. These correlations are given, for every study and every group,
-either as covariances (\code{cov}) or as correlations (\code{cor}), not both. With
-\code{cor}, the covariance of the estimates of variables \code{i} and \code{j} is
+as covariances (\code{cov}), as correlations (\code{cor}) or as precisions (\code{prec},
+the inverse of the covariance matrix), only one of the three. With \code{cor},
+the covariance of the estimates of variables \code{i} and \code{j} is
 \code{se_i * se_j * cor(i, j)}. \code{cor} holds the correlations between the
 estimates themselves, not a reference panel of correlations between the
 variables.
 
-\code{cov} (or \code{cor}) is a list with one element per study, named by the
-studies (or, without names, in the order of the studies); each element is a list with one element per group, named by the
-groups, giving either a matrix or the path of an \code{.rds} file containing the
-matrix. Each matrix must have its rows and columns named by the variables;
-it may contain other variables, which are ignored. Files are read when
-needed, one at a time: the object keeps their paths, not the matrices.
+MPSG uses the covariance V only through its inverse, the precision V^-1.
+Give \code{prec} when the precision is what is available, or when the groups
+are large and cut into artificial blocks (see the section \emph{Artificial
+blocks}): the precision is then used as given, without any inversion
+(except for the comparison with \code{se^2}, see the section \emph{Checks}), and the
+artificial blocks are chosen on it and take its diagonal blocks directly.
+Exact blocks are then the sets of variables with exactly zero precision
+between them.
+
+\code{cov} (or \code{cor}, \code{prec}) is a list with one element per study, named by
+the studies (or, without names, in the order of the studies); each element
+is a list with one element per group, named by the groups, giving either a
+matrix or the path of an \code{.rds} file containing the matrix. Each matrix
+must have its rows and columns named by the variables; it may contain other
+variables, which are ignored. Files are read when needed, one at a time:
+the object keeps their paths, not the matrices.
 }
 
 \section{Mode of each group in each study}{
@@ -155,6 +174,13 @@ warning is given if the relative difference exceeds \code{1e-3} (the
 covariances are used).
 \item When a covariance matrix cannot be inverted, 1\% of its diagonal is added
 to its diagonal, with a warning listing the groups concerned.
+\item When precisions are given (\code{prec}), each matrix must be symmetric (a
+matrix that is not is used symmetrized, with a warning) and positive
+definite: otherwise \code{mpsg_data()} stops with an error, as a precision is
+never regularized. For groups of at most 1,000 variables, \code{se^2} is
+compared with the diagonal of the inverse of the precision (warning as
+for covariances; the precision is used); for larger groups this
+comparison, which needs an inversion, is not made.
 }
 }
 
@@ -246,12 +272,17 @@ by these rules for this group.
 
 In each study, the blocks used in the computation are the intersections of
 the artificial blocks with the exact blocks. P is computed from the
-covariance as used in the computation (after the regularization, if any);
-studies in mode D are ignored. Computing P needs the inverse of the whole
-covariance of the group (exact block by exact block), once in
-\code{mpsg_data()} to choose the blocks and once in each process of the
-computation. Diagonal blocks of a positive definite matrix are positive
-definite: no new regularization is needed.
+covariance as used in the computation (after the regularization, if any),
+or directly from the precision when it is given (\code{prec}); studies in mode
+D are ignored. With covariances (or correlations), computing P needs the
+inverse of the whole covariance of the group (exact block by exact block),
+once, in \code{mpsg_data()}: for the groups cut, the diagonal blocks of the
+precision are then kept in the object (for each study, a memory of the sum
+of the squared sizes of the blocks) and used directly by \code{\link[=mpsg_fit]{mpsg_fit()}},
+even when the covariances are read from files. With precisions given, the
+diagonal blocks are read from them when needed. Diagonal blocks of a
+positive definite matrix are positive definite: no new regularization is
+needed.
 
 \emph{Measures and warning.} For every group cut, the number and sizes of the
 blocks, the share of correlation lost (sum, over the studies in mode ND,
@@ -259,8 +290,15 @@ of the squared values of P set to zero, divided by the sum of all the
 squared values of P between different variables) and the largest
 neglected correlation (largest absolute value of P set to zero, maximum
 over the studies) are recorded: see \code{\link[=group_info]{group_info()}} and
-\link[=summary.mpsg_data]{summary()}. A warning is given when the largest
-neglected correlation exceeds \code{warn_neglected}.
+\link[=summary.mpsg_data]{summary()}. Both measures are computed on the scaled
+precision P. A warning is given when, in a group, the largest neglected
+correlation is at least \code{warn_neglected} (0.5 by default) \strong{or} the share
+of correlation lost is at least \code{warn_lost} (0.2 by default); the warning
+gives, for each group, the criteria reached. Both criteria are needed: a
+group can lose most of its correlation without neglecting any large
+correlation (many moderate correlations between the blocks, as with a
+uniform LD), and conversely. Both thresholds are provisional and will be
+recalibrated by simulations.
 }
 
 \section{Ad hoc filter}{
@@ -270,10 +308,11 @@ are computed here, on the data as given, before any change of the
 correlations (for instance by \code{\link[=set_blocks]{set_blocks()}}). For each group \code{g} with
 \code{m_g} variables and each study \code{s}, \verb{Q_s(g) = beta_s' V_s^-1 beta_s}, where
 \code{V_s} is the covariance of the estimates (diagonal in mode D, regularized
-if it had to be). Under the null hypothesis of no association of the group
+if it had to be; with \code{prec}, \code{V_s^-1} is the precision given, used
+directly). Under the null hypothesis of no association of the group
 with the study, \code{Q_s(g)} follows a chi-squared distribution with \code{m_g}
 degrees of freedom; the threshold is its quantile 0.95. \code{\link[=mpsg_fit]{mpsg_fit()}}
-applies the filter to the groups selected by MPSG. The covariance used for
+applies the filter to the groups selected by MPSG. The matrix used for
 \code{Q_s(g)} (column \code{basis}) is the one given (\code{"as_given"}), its regularized
 version (\code{"regularized"}) or the diagonal of the variances (\code{"diagonal"}).
 }

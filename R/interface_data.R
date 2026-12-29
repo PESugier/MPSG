@@ -45,6 +45,16 @@
 #' [plot.mpsg_fit()] uses a genomic axis. Otherwise the variables of a group
 #' are kept in the order in which they first appear.
 #'
+#' @section Vocabulary:
+#' * **Covariance** V: the covariance matrix of the estimates of a group in a
+#'   study (of the summary statistics), as supplied with `cov`.
+#' * **Precision**: its inverse, V^-1, as supplied with `prec`.
+#' * For joint estimates, the precision scaled to unit diagonal is the
+#'   correlation matrix of the variables in the data (the linkage
+#'   disequilibrium, or LD, matrix for SNPs): the precision mirrors the
+#'   covariance of the data, and the covariance of the estimates mirrors its
+#'   inverse.
+#'
 #' @section Correlations between the estimates:
 #' The estimates are assumed to be **joint** estimates: all the variables of a
 #' group are in the same regression model, and their estimates are
@@ -89,8 +99,14 @@
 #' * When covariances are given, `se^2` is compared with their diagonal; a
 #'   warning is given if the relative difference exceeds `1e-3` (the
 #'   covariances are used).
-#' * When a covariance matrix cannot be inverted, 1% of its diagonal is added
-#'   to its diagonal, with a warning listing the groups concerned.
+#' * When a covariance matrix cannot be inverted (it is not of full rank), 1%
+#'   of its diagonal is added to its diagonal, with a warning listing the
+#'   groups concerned. A frequent cause is an empirical covariance of
+#'   simulated draws (for example from `arm::sim()`): with k draws its rank is
+#'   at most k - 1, and even when it can be inverted its inverse is biased
+#'   upwards, which inflates the statistics of the ad hoc filter. Supply the
+#'   covariance of the fitted model (for example `vcov(fit)`) instead; a
+#'   vignette on the preparation of the data is planned.
 #' * When precisions are given (`prec`), each matrix must be symmetric (a
 #'   matrix that is not is used symmetrized, with a warning) and positive
 #'   definite: otherwise `mpsg_data()` stops with an error, as a precision is
@@ -287,7 +303,8 @@
 #'   with summary statistics from genome-wide association studies. The Annals
 #'   of Applied Statistics, 11(3), 1561-1592. \doi{10.1214/17-AOAS1046}
 #'
-#' @seealso [mpsg_fit()], [set_blocks()], [study_info()], [group_info()].
+#' @seealso [mpsg_fit()], [set_blocks()], [study_info()], [group_info()]; [simulate_mpsg()] to
+#'   simulate summary statistics with a known truth.
 #'
 #' @examples
 #' # Two studies, two groups of three variables, long format
@@ -704,7 +721,7 @@ mpsg_data <- function(sumstats, n, cov = NULL, cor = NULL, prec = NULL, mode = c
         "the pairs (group, study) concerned are in mode D (diagonal)."))
       return(NULL)
     }
-    w$add(group, study, "regularized", "Covariance not invertible, diagonal increased by 1%")
+    w$add(group, study, "regularized", "Covariance matrix not of full rank (not invertible), diagonal increased by 1%")
   }
   blocks <- .components(V)
   lazy <- .lazy_cov(x, idx, vars, if (type == "cor") se else NULL, ridge)
@@ -1067,8 +1084,9 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
   list(add = add, table = table, emit = emit, count = count, set_studies = function(k) n_studies <<- k)
 }
 
-# Warning about regularized covariances, grouped by group:
-# "Covariance not invertible, diagonal increased by 1%: EGFR, RORA (both studies)"
+# Warning about regularized covariances, grouped by group, with the likely cause:
+# "Covariance matrix not of full rank (not invertible) for 2 groups, diagonal
+# increased by 1%: EGFR, RORA (both studies). If these are empirical ..."
 .regularized_message <- function(x, n_studies, max = 10) {
   groups <- unique(x$group)
   st <- lapply(groups, function(g) unique(x$study[x$group == g]))
@@ -1082,5 +1100,12 @@ set_blocks <- function(data, group, blocks, cut_after, threshold) {
   } else {
     txt <- paste0(paste0(groups[shown], " (", lab[shown], ")", collapse = ", "), more)
   }
-  paste0(x$message[1], ": ", txt)
+  paste0("Covariance matrix not of full rank (not invertible) for ", length(groups), " group",
+         if (length(groups) > 1) "s", ", diagonal increased by 1%: ", txt, ". ", .singular_advice)
 }
+
+# Likely cause of covariances not of full rank, and what to do
+.singular_advice <- paste(
+  "If these are empirical covariances of simulated draws (e.g. from arm::sim()), their inverses are biased",
+  "upwards and the statistics of the ad hoc filter are inflated; supply the covariance of the fitted model",
+  "(e.g. vcov(fit)) instead.")

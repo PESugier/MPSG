@@ -120,6 +120,20 @@ variables on several chromosomes), and the Manhattan plot of
 are kept in the order in which they first appear.
 }
 
+\section{Vocabulary}{
+
+\itemize{
+\item \strong{Covariance} V: the covariance matrix of the estimates of a group in a
+study (of the summary statistics), as supplied with \code{cov}.
+\item \strong{Precision}: its inverse, V^-1, as supplied with \code{prec}.
+\item For joint estimates, the precision scaled to unit diagonal is the
+correlation matrix of the variables in the data (the linkage
+disequilibrium, or LD, matrix for SNPs): the precision mirrors the
+covariance of the data, and the covariance of the estimates mirrors its
+inverse.
+}
+}
+
 \section{Correlations between the estimates}{
 
 The estimates are assumed to be \strong{joint} estimates: all the variables of a
@@ -172,8 +186,14 @@ with a warning listing them (see \code{removed} in the object).
 \item When covariances are given, \code{se^2} is compared with their diagonal; a
 warning is given if the relative difference exceeds \code{1e-3} (the
 covariances are used).
-\item When a covariance matrix cannot be inverted, 1\% of its diagonal is added
-to its diagonal, with a warning listing the groups concerned.
+\item When a covariance matrix cannot be inverted (it is not of full rank), 1\%
+of its diagonal is added to its diagonal, with a warning listing the
+groups concerned. A frequent cause is an empirical covariance of
+simulated draws (for example from \code{arm::sim()}): with k draws its rank is
+at most k - 1, and even when it can be inverted its inverse is biased
+upwards, which inflates the statistics of the ad hoc filter. Supply the
+covariance of the fitted model (for example \code{vcov(fit)}) instead; a
+vignette on the preparation of the data is planned.
 \item When precisions are given (\code{prec}), each matrix must be symmetric (a
 matrix that is not is used symmetrized, with a warning) and positive
 definite: otherwise \code{mpsg_data()} stops with an error, as a precision is
@@ -353,5 +373,6 @@ with summary statistics from genome-wide association studies. The Annals
 of Applied Statistics, 11(3), 1561-1592. \doi{10.1214/17-AOAS1046}
 }
 \seealso{
-\code{\link[=mpsg_fit]{mpsg_fit()}}, \code{\link[=set_blocks]{set_blocks()}}, \code{\link[=study_info]{study_info()}}, \code{\link[=group_info]{group_info()}}.
+\code{\link[=mpsg_fit]{mpsg_fit()}}, \code{\link[=set_blocks]{set_blocks()}}, \code{\link[=study_info]{study_info()}}, \code{\link[=group_info]{group_info()}}; \code{\link[=simulate_mpsg]{simulate_mpsg()}} to
+simulate summary statistics with a known truth.
 }

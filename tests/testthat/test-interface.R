@@ -168,7 +168,9 @@ test_that("se differing from the covariance and non-invertible covariances are r
   ws <- character(0)
   d <- withCallingHandlers(mpsg_data(x$long, n = x$n, cov = cv),
                            warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
-  expect_true(any(ws == "Covariance not invertible, diagonal increased by 1%: G3 (both studies)"))
+  expect_true(any(startsWith(ws, "Covariance matrix not of full rank (not invertible) for 1 group, diagonal increased by 1%: G3 (both studies). If these are empirical covariances of simulated draws")))
+  expect_true(any(grepl("supply the covariance of the fitted model (e.g. vcov(fit)) instead.", ws, fixed = TRUE)))
+  expect_equal(sum(grepl("not of full rank", ws)), 1)
   expect_false(any(grepl("diagonal increased", capture.output(print(group_info(d, "G3"))))))
   expect_output(print(group_info(d, "G3")), "covariance regularized")
   cv$S1$G3 <- x$cov$S1$G3
@@ -177,7 +179,7 @@ test_that("se differing from the covariance and non-invertible covariances are r
   ws <- character(0)
   d <- withCallingHandlers(mpsg_data(x$long, n = x$n, cov = cv),
                            warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
-  expect_true(any(grepl("diagonal increased by 1%: G1, G3 \\(S2\\)$", ws)))
+  expect_true(any(grepl("for 2 groups, diagonal increased by 1%: G1, G3 \\(S2\\)\\. If these", ws)))
   p <- d$pairs$G3$S2
   expect_true(p$lazy$ridge)
   V0 <- unname(V)
